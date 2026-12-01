@@ -88,4 +88,42 @@ class TripItemDraftTripTests {
         ).copy(startsAt = december(3))
         assertEquals("home", draft.tripId)
     }
+
+    @Test
+    fun placeSearchIsForTheItemsTripAndDay() {
+        // A new item searches through the trip its date falls in.
+        val draft = newDraft(8).copy(startsAt = december(3))
+        assertEquals(
+            PlaceSearchContext(tripId = "before", date = december(3), itemId = null),
+            draft.placeSearchContext(at = draft.startsAt),
+        )
+
+        // An edited one names itself, so the search isn't drawn to its current place.
+        val item = TripItem.sample.copy(startsAtLocal = december(3))
+        val edit = TripItemDraft(
+            tripId = "home", kind = TripItemKind.Activity, members = home.members ?: emptyList(),
+            tripsByDate = tripsByDate, item = item,
+        )
+        assertEquals(
+            PlaceSearchContext(tripId = "home", date = december(9), itemId = item.id),
+            edit.placeSearchContext(at = december(9)),
+        )
+    }
+
+    @Test
+    fun placeSearchRequest() {
+        val search = PlacesAPI.search(
+            tripId = "home", query = "tokyo tower", sessionToken = "token", date = december(8), itemId = "item",
+        )
+        assertEquals("/places/proximity-search/home", search.path)
+        assertEquals(
+            listOf("q" to "tokyo tower", "session_token" to "token", "date" to "2026-12-08", "item_id" to "item"),
+            search.query,
+        )
+        // Nothing is sent for a day or item there isn't.
+        assertEquals(
+            listOf("q" to "tokyo", "session_token" to "token"),
+            PlacesAPI.search(tripId = "home", query = "tokyo", sessionToken = "token").query,
+        )
+    }
 }

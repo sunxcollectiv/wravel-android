@@ -111,6 +111,7 @@ fun LodgingFormView(
                 onTimeZoneChange = { zone -> updateDraft { it.withStartPlaceZone(zone) } },
                 typedEntry = draft.typedName,
                 onTypedEntryChange = { name -> updateDraft { it.copy(typedName = name) } },
+                searchContext = draft.placeSearchContext(at = draft.startsAt),
             )
         },
         afterTimes = {

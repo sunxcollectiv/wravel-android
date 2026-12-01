@@ -40,6 +40,7 @@ fun ActivityFormView(
                 place = draft.startPlace,
                 onPlaceChange = { place -> updateDraft { it.copy(startPlace = place) } },
                 onTimeZoneChange = { zone -> updateDraft { it.withStartPlaceZone(zone) } },
+                searchContext = draft.placeSearchContext(at = draft.startsAt),
             )
         },
     )

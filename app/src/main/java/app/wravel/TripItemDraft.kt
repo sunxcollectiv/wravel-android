@@ -132,6 +132,13 @@ data class TripItemDraft(
      */
     val tripId: String get() = targetTrip?.id ?: fallbackTripId
 
+    /**
+     * What a place search on this form is for: this item's trip, the day `at` falls
+     * on (or the day the form was opened from), and the item if it's being edited.
+     */
+    fun placeSearchContext(at: Instant?): PlaceSearchContext =
+        PlaceSearchContext(tripId = tripId, date = at ?: viewedDay, itemId = item?.id)
+
     /** Everyone on that trip, offered in the "who's going" popup. */
     val members: List<TripMember> get() = targetTrip?.members ?: fallbackMembers
 

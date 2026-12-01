@@ -545,6 +545,8 @@ fun TripItemPlaceField(
     floatingResults: PlaceSearchFieldFloatingResults? = null,
     /** Where suggestions come from; see `PlaceSearchField`'s `source`. */
     source: PlaceSearchSource = PlaceSearchSource.Google,
+    /** What a Google search is for; see `PlaceSearchField`'s `searchContext`. */
+    searchContext: PlaceSearchContext? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -562,6 +564,7 @@ fun TripItemPlaceField(
             onTypedEntryChange = onTypedEntryChange,
             floatingResults = floatingResults,
             source = source,
+            searchContext = searchContext,
         )
     }
 }
