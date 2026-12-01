@@ -584,6 +584,49 @@ class ServerContractTests {
         }
     }
 
+    @Test
+    fun placeSearch() = runBlocking {
+        val owner = register()
+        val trip = makeTrip(owner)
+        try {
+            val token = UUID.randomUUID().toString()
+
+            // Reaches the trip's search and decodes its predictions (Google may be
+            // unconfigured on dev, which answers 503, but the route must exist).
+            val found = try {
+                owner.api.send<List<PlacesAPI.Prediction>>(
+                    PlacesAPI.search(
+                        tripId = trip.id, query = "tokyo tower", sessionToken = token, date = Instant.now(),
+                    )
+                )
+            } catch (error: APIError) {
+                assertFalse(
+                    "GET /places/proximity-search/{trip_id}: $error",
+                    (status(error) ?: 0) in listOf(401, 403, 404, 405, 422),
+                )
+                emptyList()
+            }
+            found.firstOrNull()?.let { first ->
+                // The pick ends the session.
+                val place = owner.api.send<Place>(
+                    PlacesAPI.create(googlePlaceId = first.googlePlaceId, sessionToken = token)
+                )
+                assertEquals(first.googlePlaceId, place.googlePlaceId)
+            }
+
+            // Someone not on the trip can't search through it.
+            val stranger = register("Contract Stranger")
+            val refused = failure {
+                stranger.api.send<List<PlacesAPI.Prediction>>(
+                    PlacesAPI.search(tripId = trip.id, query = "tokyo", sessionToken = token)
+                )
+            }
+            assertTrue("stranger: $refused", status(refused) in listOf(403, 404))
+        } finally {
+            cleanUp(owner.api, TripsAPI.delete(id = trip.id))
+        }
+    }
+
     // MARK: - Notifications and push
 
     @Test

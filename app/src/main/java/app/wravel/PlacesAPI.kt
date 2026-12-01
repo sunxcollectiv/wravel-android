@@ -9,7 +9,9 @@ import app.wravel.networking.Endpoint
 import app.wravel.networking.HTTPMethod
 import app.wravel.networking.jsonBody
 import kotlinx.serialization.Serializable
+import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * `PlaceRead` from the backend: an internal place in our own database. Registered
@@ -78,20 +80,70 @@ data class CoverPhoto(
  *     POST /places          PlaceFromGoogle       -> PlaceRead (201)
  *     POST /places/refresh  PlacesRefreshRequest  -> PlacesRefreshResponse
  *     GET  /places/airports ?q=&limit=            -> [PlaceRead]
+ *     GET  /places/proximity-search/{trip_id} ?q=&session_token=&date=&item_id=
+ *                                                  -> [PlacePrediction]
  */
 object PlacesAPI {
     /**
      * `PlaceFromGoogle`: body for `POST /places`. The one thing the client supplies
      * to register a place is its Google place id; the backend fills in the rest.
+     * `sessionToken` is the search the id was picked from, if any, so Google bills
+     * the search and the pick as one session.
      */
     @Serializable
-    data class CreateRequest(val googlePlaceId: String)
+    data class CreateRequest(
+        val googlePlaceId: String,
+        val sessionToken: String? = null,
+    )
 
-    fun create(googlePlaceId: String) = Endpoint(
+    fun create(googlePlaceId: String, sessionToken: String? = null) = Endpoint(
         path = "/places",
         method = HTTPMethod.POST,
-        body = jsonBody(CreateRequest(googlePlaceId = googlePlaceId)),
+        body = jsonBody(CreateRequest(googlePlaceId = googlePlaceId, sessionToken = sessionToken)),
     )
+
+    /**
+     * `PlacePrediction`: one suggestion from a trip's place search. Pick it by
+     * sending `googlePlaceId` and the search's session token to `POST /places`.
+     */
+    @Serializable
+    data class Prediction(
+        val googlePlaceId: String,
+        val name: String,
+        val secondaryText: String? = null,
+        /** Straight-line metres from where the search was biased, when it was. */
+        val distanceM: Int? = null,
+    )
+
+    /**
+     * Google place suggestions for `query`, which the server ranks toward where the
+     * traveller will be on `date` (the day being planned). `itemId` is the item being
+     * edited, which the server leaves out so search isn't drawn to the place it's
+     * replacing. `sessionToken` is one value per search, sent with every keystroke
+     * and then with the pick.
+     */
+    fun search(
+        tripId: String,
+        query: String,
+        sessionToken: String,
+        date: Instant? = null,
+        itemId: String? = null,
+    ) = Endpoint(
+        path = "/places/proximity-search/$tripId",
+        query = buildList {
+            add("q" to query)
+            add("session_token" to sessionToken)
+            if (date != null) add("date" to searchDay(date))
+            if (itemId != null) add("item_id" to itemId)
+        },
+    )
+
+    /**
+     * The day a form's wall clock falls on. Form times are wall clocks on the device
+     * zone's canvas (see `TripItemDraft`), so this reads them in the device zone.
+     */
+    private fun searchDay(canvasDate: Instant): String =
+        DateTimeFormatter.ISO_LOCAL_DATE.format(canvasDate.atZone(ZoneId.systemDefault()))
 
     /** The most ids `POST /places/refresh` accepts in one request. */
     const val refreshBatchLimit = 100

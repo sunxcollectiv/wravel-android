@@ -73,7 +73,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.ZoneId
+import java.util.UUID
 import kotlin.math.acos
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -100,12 +102,25 @@ enum class PlaceSearchSource {
 }
 
 /**
+ * What a Google place search is for: the trip, the day being planned, and the item
+ * being edited, if any. See `PlacesAPI.search`.
+ */
+data class PlaceSearchContext(
+    val tripId: String,
+    /** The day being planned, as a wall clock on the form's device-zone canvas. */
+    val date: Instant? = null,
+    val itemId: String? = null,
+)
+
+/**
  * A text field that doubles as a place search. Typing shows suggestions; picking one
  * fills the field and reports the internal `Place` back through
  * `onResolvedPlaceChange` (its `id` is what a trip item references as `place_id`).
  *
  * By default it searches Google Places, and a pick registers the place in our DB via
- * `POST /places` (whether or not the surrounding form is ultimately submitted). With
+ * `POST /places` (whether or not the surrounding form is ultimately submitted). Given a
+ * `searchContext`, the search goes through the server, which ranks places near where
+ * the traveller will be that day first; without one it asks Google directly. With
  * the `Airports` source it searches only the airports already in our DB, so a pick
  * is the place itself and needs no registering.
  */
@@ -140,6 +155,8 @@ fun PlaceSearchField(
     floatingResults: PlaceSearchFieldFloatingResults? = null,
     /** Where suggestions come from. */
     source: PlaceSearchSource = PlaceSearchSource.Google,
+    /** The trip and day a Google search is for, so nearby places rank first. */
+    searchContext: PlaceSearchContext? = null,
     modifier: Modifier = Modifier,
 ) {
     var suggestions by remember { mutableStateOf(listOf<Suggestion>()) }
@@ -155,6 +172,11 @@ fun PlaceSearchField(
     var errorText by remember { mutableStateOf<String?>(null) }
     /** Whether the "use as typed" row is up: from typing until a row is chosen. */
     var offeringTypedEntry by remember { mutableStateOf(false) }
+    /**
+     * One per search, from its first keystroke to its pick, so Google bills the
+     * keystrokes and the pick's details as one session.
+     */
+    var sessionToken by remember { mutableStateOf<String?>(null) }
     /**
      * Whether the user is editing the field. Only typing in it searches and clears
      * the current selection: a change to `text` from outside (e.g. prefilling an
@@ -199,9 +221,33 @@ fun PlaceSearchField(
     // A different source makes the open suggestions stale.
     LaunchedEffect(source) { clearSuggestions() }
 
+    /** The current search's session token, starting one if this is its first query. */
+    fun currentSessionToken(): String =
+        sessionToken ?: UUID.randomUUID().toString().also { sessionToken = it }
+
     /** Runs the query against the field's source. */
     suspend fun search(query: String): List<Suggestion> = when (source) {
-        PlaceSearchSource.Google -> places.autocomplete(query).map(::Suggestion)
+        PlaceSearchSource.Google ->
+            if (searchContext == null) {
+                places.autocomplete(query).map(::Suggestion)
+            } else {
+                val endpoint = PlacesAPI.search(
+                    tripId = searchContext.tripId,
+                    query = query,
+                    sessionToken = currentSessionToken(),
+                    date = searchContext.date,
+                    itemId = searchContext.itemId,
+                )
+                api.send<List<PlacesAPI.Prediction>>(endpoint).map { prediction ->
+                    Suggestion(
+                        PlaceSuggestion(
+                            placeId = prediction.googlePlaceId,
+                            mainText = prediction.name,
+                            secondaryText = prediction.secondaryText,
+                        )
+                    )
+                }
+            }
         PlaceSearchSource.Airports -> api.send<List<Place>>(PlacesAPI.searchAirports(query)).map(::Suggestion)
     }
 
@@ -227,6 +273,8 @@ fun PlaceSearchField(
         val query = newValue.trim()
         if (query.codePointCount(0, query.length) < 2) {
             clearSuggestions()
+            // An emptied field starts over as a new search.
+            if (query.isEmpty()) sessionToken = null
             return
         }
 
@@ -255,11 +303,16 @@ fun PlaceSearchField(
      */
     fun register(googlePlace: PlaceSuggestion, suggestion: Suggestion) {
         isResolving = true
+        // The pick ends the search's session; typing again starts a new one.
+        val token = sessionToken
+        sessionToken = null
         scope.launch {
             // Whether the user changed the selection while this was in flight.
             fun isStale() = selected?.id != suggestion.id
             try {
-                val place = api.send<Place>(PlacesAPI.create(googlePlaceId = googlePlace.placeId))
+                val place = api.send<Place>(
+                    PlacesAPI.create(googlePlaceId = googlePlace.placeId, sessionToken = token)
+                )
                 if (isStale()) return@launch
                 currentOnResolvedPlaceChange(place)
 
@@ -327,6 +380,8 @@ fun PlaceSearchField(
         clearSuggestions()
         if (text != trimmedText) onTextChange(trimmedText)
         onTypedEntryChange?.invoke(trimmedText)
+        // Choosing no place ends the search too.
+        sessionToken = null
         offeringTypedEntry = false
         unfocus()
     }

@@ -152,6 +152,10 @@ fun TransitFormView(
                                     leg = leg,
                                     updateLeg = { change -> updateLeg(leg.id, change) },
                                     number = shown.number,
+                                    // The origin is searched near where the leg departs, the
+                                    // destination near where it arrives.
+                                    originSearch = draft.placeSearchContext(at = leg.startsAt),
+                                    destinationSearch = draft.placeSearchContext(at = leg.endsAt ?: leg.startsAt),
                                     onDelete = {
                                         if (!shown.isLeaving && draft.legs.size > 1) {
                                             leavingLegs = leavingLegs + shown.copy(
@@ -279,6 +283,9 @@ private fun TransitLegSection(
     updateLeg: ((TransitLeg) -> TransitLeg) -> Unit,
     /** The leg's number, shown with a delete button; nil for a lone leg. */
     number: Int?,
+    /** What the origin and destination searches are for; see `PlaceSearchField`'s `searchContext`. */
+    originSearch: PlaceSearchContext,
+    destinationSearch: PlaceSearchContext,
     onDelete: () -> Unit,
     onEditTime: (DateTimePopupField) -> Unit,
     modifier: Modifier = Modifier,
@@ -292,7 +299,13 @@ private fun TransitLegSection(
                 Header(number = shownNumber, onDelete = onDelete, modifier = Modifier.padding(bottom = 16.dp))
             }
         }
-        LegFields(leg = leg, updateLeg = updateLeg, onEditTime = onEditTime)
+        LegFields(
+            leg = leg,
+            updateLeg = updateLeg,
+            originSearch = originSearch,
+            destinationSearch = destinationSearch,
+            onEditTime = onEditTime,
+        )
     }
 }
 
@@ -301,6 +314,8 @@ private fun TransitLegSection(
 private fun LegFields(
     leg: TransitLeg,
     updateLeg: ((TransitLeg) -> TransitLeg) -> Unit,
+    originSearch: PlaceSearchContext,
+    destinationSearch: PlaceSearchContext,
     onEditTime: (DateTimePopupField) -> Unit,
 ) {
     /** Width of the origin/destination row, so each field's suggestions can span it. */
@@ -335,6 +350,7 @@ private fun LegFields(
                     edge = PlaceSearchFieldFloatingResults.Edge.Leading,
                 ),
                 source = placeSource,
+                searchContext = originSearch,
                 modifier = Modifier.weight(1f),
             )
             TripItemPlaceField(
@@ -350,6 +366,7 @@ private fun LegFields(
                     edge = PlaceSearchFieldFloatingResults.Edge.Trailing,
                 ),
                 source = placeSource,
+                searchContext = destinationSearch,
                 modifier = Modifier.weight(1f),
             )
         }
