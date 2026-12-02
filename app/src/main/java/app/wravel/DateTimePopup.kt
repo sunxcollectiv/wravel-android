@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,6 +77,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -114,6 +118,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
@@ -1357,7 +1363,9 @@ private fun TextChoice(
 /**
  * A search field for the time zone, kept dark with a light outline. Matches float
  * in a list over the card rather than growing it: below the field, or above it
- * when there isn't room below (say, with the keyboard up). Clearing it removes the zone.
+ * when there isn't room below (say, with the keyboard up). In a card that has to scroll,
+ * which clips what floats, they take their room under the field instead, so they can be
+ * scrolled to. Clearing it removes the zone.
  */
 @Composable
 private fun ZoneField(
@@ -1389,11 +1397,29 @@ private fun ZoneField(
     val showsZoneResultsAbove = popupVisibleHeight > 0.dp &&
         roomBelow < zoneResultsHeight + DateTimePopupMetrics.zoneResultsGap
 
+    val floatsResults = LocalPopupCardFits.current
+    val isKeyboardUp = isKeyboardUp()
+    val fieldRequester = remember { BringIntoViewRequester() }
+    val listRequester = remember { BringIntoViewRequester() }
+    val focusRequester = remember { FocusRequester() }
+    // Scrolls the card to the list as it comes up or changes, then to the field in case
+    // there isn't room for both.
+    LaunchedEffect(zoneResults.size, floatsResults, isKeyboardUp) {
+        if (!state.isZoneFieldFocused || floatsResults || zoneResults.isEmpty()) return@LaunchedEffect
+        // Once the keyboard has come up and the card has grown for the list.
+        delay(400.milliseconds)
+        listRequester.bringIntoView()
+        fieldRequester.bringIntoView()
+    }
+
     Box(modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(DateTimePopupMetrics.zoneFieldHeight)
+                .keepsInView()
+                .bringIntoViewRequester(fieldRequester)
+                .edgesStartTyping(focusRequester)
                 .border(1.dp, Color.appForeground.copy(alpha = 0.25f), shape)
                 .onGloballyPositioned { field ->
                     val area = popupArea?.takeIf { it.isAttached } ?: return@onGloballyPositioned
@@ -1415,7 +1441,10 @@ private fun ZoneField(
                 text = query,
                 onTextChange = { state.zoneQuery = it },
                 placeholder = "Timezone (optional)",
-                modifier = Modifier.weight(1f).onFocusChanged { state.isZoneFieldFocused = it.isFocused },
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { state.isZoneFieldFocused = it.isFocused },
                 textStyle = AppFont.subheadline,
                 color = Color.appForeground,
                 placeholderColor = Color.appForeground.copy(alpha = 0.4f),
@@ -1442,7 +1471,7 @@ private fun ZoneField(
         }
 
         if (zoneResults.isNotEmpty()) {
-            // Laid out just clear of the field, above or below, taking no room itself.
+            // Laid out just clear of the field, above or below, taking no room itself when it floats.
             val clearance = DateTimePopupMetrics.zoneFieldHeight + DateTimePopupMetrics.zoneResultsGap
             ZoneResultsList(
                 zoneResults = zoneResults,
@@ -1452,13 +1481,16 @@ private fun ZoneField(
                     state.zoneQuery = TimeZoneSearch.label(match, referenceDate)
                     focusManager.clearFocus()
                 },
-                modifier = Modifier.layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-                    val gap = DateTimePopupMetrics.zoneResultsGap.roundToPx()
-                    layout(placeable.width, 0) {
-                        placeable.place(0, if (showsZoneResultsAbove) -placeable.height - gap else clearance.roundToPx())
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                        val gap = DateTimePopupMetrics.zoneResultsGap.roundToPx()
+                        val below = clearance.roundToPx()
+                        layout(placeable.width, if (floatsResults) 0 else below + placeable.height) {
+                            placeable.place(0, if (floatsResults && showsZoneResultsAbove) -placeable.height - gap else below)
+                        }
                     }
-                },
+                    .bringIntoViewRequester(listRequester),
             )
         }
     }

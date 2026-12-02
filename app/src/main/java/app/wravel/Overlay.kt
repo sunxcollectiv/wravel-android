@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.currentCompositionLocalContext
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
 import java.util.UUID
 
@@ -127,11 +129,18 @@ private fun OverlayBackHandler(state: OverlayHostState) {
  * out of the composition (its screen went away, or its row scrolled out of a lazy
  * list), it's gone at once.
  *
+ * A field underneath gives up the keyboard as it's presented, which would otherwise
+ * stay up over it, typing out of sight.
+ *
  * `onBack` is what going back does while it's presented and on top, usually closing
  * it; null leaves going back to whatever is underneath.
  */
 @Composable
 fun Overlay(isPresented: Boolean, onBack: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    // Before anything inside is composed, so a field of its own can still take focus.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(isPresented) { if (isPresented) focusManager.clearFocus() }
+
     val host = LocalOverlayHost.current
     if (host == null) {
         // No host, e.g. in a preview: draw in place.

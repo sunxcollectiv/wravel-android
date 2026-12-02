@@ -195,7 +195,7 @@ private fun InviteList(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The field, with Add at its end.
             Row(
-                modifier = Modifier.fillMaxWidth().appField(),
+                modifier = Modifier.fillMaxWidth().keepsInView().edgesStartTyping(focusRequester).appField(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -437,7 +437,7 @@ private fun MemberCard(
                 )
             } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth().appField(),
+                    modifier = Modifier.fillMaxWidth().keepsInView().edgesStartTyping(focusRequester).appField(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

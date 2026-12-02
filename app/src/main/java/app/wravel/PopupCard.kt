@@ -189,7 +189,7 @@ fun PopupCard(
 
     // Whether the jump buttons may show: only once the content scrolls, and not mid
     // resize, when growing content that will still fit would flash them.
-    val showsJumpButtons = !fits && !isResizing
+    val showsJumpButtons = !fits && !isResizing && !LocalPopupIsCramped.current
     val edgeSlack = with(LocalDensity.current) { 1.dp.toPx() }
     val atTop = scroll.offset <= edgeSlack
     val atBottom = scroll.offset >= scroll.maxOffset - edgeSlack
@@ -202,7 +202,7 @@ fun PopupCard(
         label = "indicator",
     )
 
-    CompositionLocalProvider(LocalContentColor provides Color.appForeground) {
+    CompositionLocalProvider(LocalContentColor provides Color.appForeground, LocalPopupCardFits provides fits) {
         Box(
             modifier
                 .padding(horizontal = PopupCardMetrics.sideMargin)
@@ -425,6 +425,9 @@ fun DimmedPopup(
 /** The gap kept between a popup and the top of the screen, and the offline pill. */
 private val edgeGap = 12.dp
 
+/** The gap kept above and below a popup with hardly any room. */
+private val crampedGap = 4.dp
+
 /** The card over its close button, in the middle of the room the screen leaves them. */
 @Composable
 private fun PopupArea(onClose: () -> Unit, modifier: Modifier = Modifier, card: @Composable () -> Unit) {
@@ -436,6 +439,10 @@ private fun PopupArea(onClose: () -> Unit, modifier: Modifier = Modifier, card: 
     // Room kept free at the bottom of the screen (or above the keyboard) for the
     // offline pill, which sits there over a popup.
     val pillClearance = offlinePillNearBottomGap() + OfflinePillMetrics.scaledHeight() + edgeGap
+
+    // The card takes all the room where there's hardly any; tapping outside it or going
+    // back still closes it.
+    val isCramped = isKeyboardCramping()
 
     Box(modifier.fillMaxSize().statusBarsPadding()) {
         // The visible area: under the status bar, over the navigation bar or keyboard.
@@ -452,6 +459,7 @@ private fun PopupArea(onClose: () -> Unit, modifier: Modifier = Modifier, card: 
         CompositionLocalProvider(
             LocalPopupVisibleHeight provides visibleHeight,
             LocalPopupCoordinates provides coordinates,
+            LocalPopupIsCramped provides isCramped,
         ) {
             // Measured from the screen's bottom edge, like the pill's own spot; the
             // keyboard still pushes it up.
@@ -459,8 +467,8 @@ private fun PopupArea(onClose: () -> Unit, modifier: Modifier = Modifier, card: 
                 Column(
                     modifier = Modifier
                         // Room above for the card's jump-to-top button.
-                        .padding(top = edgeGap + PopupCardMetrics.jumpButtonRoom)
-                        .padding(bottom = pillClearance),
+                        .padding(top = if (isCramped) crampedGap else edgeGap + PopupCardMetrics.jumpButtonRoom)
+                        .padding(bottom = if (isCramped) crampedGap else pillClearance),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
@@ -470,7 +478,7 @@ private fun PopupArea(onClose: () -> Unit, modifier: Modifier = Modifier, card: 
                     Box(Modifier.weight(1f, fill = false).zIndex(1f)) {
                         card()
                     }
-                    CloseButton(onClose = onClose)
+                    if (!isCramped) CloseButton(onClose = onClose)
                 }
             }
         }
@@ -500,6 +508,15 @@ private fun CloseButton(onClose: () -> Unit) {
  * up); zero outside a popup.
  */
 val LocalPopupVisibleHeight = compositionLocalOf { 0.dp }
+
+/** Whether a popup has hardly any room over the keyboard, so its card takes all of it. */
+private val LocalPopupIsCramped = compositionLocalOf { false }
+
+/**
+ * Whether a popup card's content fits without scrolling, and so may draw past the
+ * card's edge; scrolled content is clipped to it. True outside a card.
+ */
+val LocalPopupCardFits = compositionLocalOf { true }
 
 /**
  * The visible area a `DimmedPopup` sits in, so a card can tell how much room is left

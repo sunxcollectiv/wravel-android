@@ -367,8 +367,8 @@ fun PlaceSearchField(
         onTextChange(suggestion.mainText)
         selected = suggestion
         offeringTypedEntry = false
-        // A narrow floating field would stay scrolled to the name's end while focused.
-        if (floatingResults != null) unfocus()
+        // The search is done, so the keyboard makes way for the rest of the form.
+        unfocus()
         resolve(suggestion)
     }
 
@@ -386,6 +386,10 @@ fun PlaceSearchField(
         unfocus()
     }
 
+    val hasResults = isSearching || suggestions.isNotEmpty() || showsTypedEntryRow || showsNoMatches
+    // Has the form make room for the list above the keyboard, and scroll to it.
+    val fieldList = rememberFieldList(isShowing = isFocused && hasResults)
+
     val results: @Composable () -> Unit = {
         Results(
             suggestions = suggestions,
@@ -396,6 +400,7 @@ fun PlaceSearchField(
             isFloating = floatingResults != null,
             onSelect = ::select,
             onUseTypedEntry = ::useTypedEntry,
+            modifier = if (isFocused) fieldList.listModifier else Modifier,
         )
     }
 
@@ -407,6 +412,8 @@ fun PlaceSearchField(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(fieldList.fieldModifier)
+                        .keepsInView()
                         // The icon is part of the field: tapping it starts typing too.
                         .tapGesture {
                             focusRequester.requestFocus()
@@ -539,11 +546,12 @@ private fun Results(
     isFloating: Boolean,
     onSelect: (Suggestion) -> Unit,
     onUseTypedEntry: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (!isSearching && suggestions.isEmpty() && typedEntry == null && noMatchesText == null) return
     val shape = RoundedCornerShape(appFieldCornerRadius)
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .then(
                 if (isFloating) {
