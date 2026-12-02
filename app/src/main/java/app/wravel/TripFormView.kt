@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,6 +65,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -553,6 +556,8 @@ fun TripFormView(
 
     LaunchedEffect(form) { form.loadOwnDates() }
 
+    val focusManager = LocalFocusManager.current
+
     ForegroundStyle(Color.appForeground) {
         Column(
             modifier
@@ -570,7 +575,11 @@ fun TripFormView(
             }
 
             Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .tapOutsideDismissesKeyboard()
+                    .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 if (segmentOf != null) {
@@ -605,7 +614,15 @@ fun TripFormView(
                 )
 
                 form.errorMessage?.let { message ->
-                    Text(message, style = AppFont.footnote, color = Color.systemRed, modifier = Modifier.fillMaxWidth())
+                    val requester = remember { BringIntoViewRequester() }
+                    // It's the end of the form, so it can come up out of sight.
+                    LaunchedEffect(message) { requester.bringIntoView() }
+                    Text(
+                        message,
+                        style = AppFont.footnote,
+                        color = Color.systemRed,
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(requester),
+                    )
                 }
             }
 
@@ -616,7 +633,10 @@ fun TripFormView(
                 saveTitle = if (form.isEditing) "Save" else if (segmentOf != null) "Add Segment" else "Add Trip",
                 canSave = form.canSave,
                 isSaving = form.isSaving,
-                onSave = form::save,
+                onSave = {
+                    focusManager.clearFocus()
+                    form.save()
+                },
                 delete = if (form.canDelete) {
                     FormBottomBarDelete(
                         title = "Delete Trip",

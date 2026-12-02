@@ -94,6 +94,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -399,17 +401,26 @@ fun AppTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     interactionSource: MutableInteractionSource? = null,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    // A field taller than the room over the keyboard would hide the line being typed; a
+    // short one scrolls to it.
+    val lineLimit = if (!singleLine && isKeyboardCramping()) crampedLineLimit else Int.MAX_VALUE
     PlainTextField(
         text = text,
         onTextChange = onTextChange,
         placeholder = placeholder,
-        modifier = modifier.fillMaxWidth().appField(cornerRadius),
+        modifier = modifier
+            .fillMaxWidth()
+            .keepsInView()
+            .edgesStartTyping(focusRequester)
+            .appField(cornerRadius)
+            .focusRequester(focusRequester),
         textStyle = textStyle,
         color = appFieldTextColor,
         placeholderColor = Color.Black.copy(alpha = 0.3f),
         singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
+        minLines = minOf(minLines, lineLimit),
+        maxLines = minOf(maxLines, lineLimit),
         enabled = enabled,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
@@ -417,6 +428,9 @@ fun AppTextField(
         interactionSource = interactionSource,
     )
 }
+
+/** The most lines a field shows where there's hardly room for it over the keyboard. */
+private const val crampedLineLimit = 2
 
 // MARK: - Sheets
 

@@ -154,6 +154,7 @@ fun AreaPickerSheet(
                     .imePadding()
                     .nestedScroll(dismissesKeyboard)
                     .verticalScroll(rememberScrollState())
+                    .tapOutsideDismissesKeyboard()
                     .padding(24.dp)
                     .padding(bottom = LocalSheetBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -178,7 +179,7 @@ fun AreaPickerSheet(
 @Composable
 private fun SearchField(text: String, onTextChange: (String) -> Unit, focusRequester: FocusRequester) {
     Row(
-        modifier = Modifier.fillMaxWidth().appField(),
+        modifier = Modifier.fillMaxWidth().edgesStartTyping(focusRequester).appField(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

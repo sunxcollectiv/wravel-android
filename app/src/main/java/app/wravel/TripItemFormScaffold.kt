@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,6 +67,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -139,7 +141,10 @@ fun TripItemFormScaffold(
      */
     var confirmingBooking by remember { mutableStateOf<BookingChangePopupChange?>(null) }
 
+    val focusManager = LocalFocusManager.current
     val scroll = rememberScrollState()
+    /** Makes room for a place search's suggestions above the keyboard. */
+    val listRoom = remember(scroll) { FormListRoom(scroll) }
     /** The scrolling area and the error banner in it, so a failed save brings the banner into view. */
     var scrollArea by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var errorBanner by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -175,6 +180,7 @@ fun TripItemFormScaffold(
      * stay's dates or number of rooms change.
      */
     fun save() {
+        focusManager.clearFocus()
         val change = BookingChangePopupChange.edit(
             changingDates = draft.changesBookedDates,
             rooms = draft.changesBookedRoomCount,
@@ -219,7 +225,12 @@ fun TripItemFormScaffold(
 
             Box(Modifier.weight(1f).onGloballyPositioned { scrollArea = it }) {
                 Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(24.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scroll)
+                        .tapOutsideDismissesKeyboard()
+                        .formContent(listRoom)
+                        .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     // Who it's for and who else sees it read as one group, so the
@@ -255,7 +266,7 @@ fun TripItemFormScaffold(
 
                     // Above the blocks below, so floating suggestions cover them.
                     Column(Modifier.zIndex(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        places()
+                        CompositionLocalProvider(LocalFormListRoom provides listRoom, content = places)
                     }
 
                     // A transit's legs show their own times, within `places`.

@@ -95,6 +95,10 @@ fun FormBottomBar(
     background: Color,
     modifier: Modifier = Modifier,
 ) {
+    // Only Save stays while typing, so the bar leaves room for the fields; not even that
+    // where there's hardly room for one.
+    val isKeyboardUp = isKeyboardUp()
+    if (isKeyboardCramping()) return
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -108,12 +112,12 @@ fun FormBottomBar(
             // With Delete last, halfway into the navigation bar's strip: closer to the edge,
             // but no further than the empty space under Delete's words, so they stay clear
             // of a tall bar. With Save last, a flat 50dp above the screen's bottom edge on
-            // every device.
+            // every device. Over the keyboard, just a small gap.
             .bottomPadding(
-                if (delete != null) {
-                    -min(homeIndicatorInset / 2, deleteBottomSpace)
-                } else {
-                    FormBottomBarMetrics.saveBottomGap - homeIndicatorInset
+                when {
+                    isKeyboardUp -> keyboardGap
+                    delete != null -> -min(homeIndicatorInset / 2, deleteBottomSpace)
+                    else -> FormBottomBarMetrics.saveBottomGap - homeIndicatorInset
                 }
             )
             .padding(horizontal = 24.dp)
@@ -121,7 +125,7 @@ fun FormBottomBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (notifyLabel != null) {
+        if (notifyLabel != null && !isKeyboardUp) {
             NotifyMembersCheckbox(
                 label = notifyLabel,
                 notifyMembers = notifyMembers,
@@ -130,11 +134,14 @@ fun FormBottomBar(
             )
         }
         SaveButton(saveTitle = saveTitle, isSaving = isSaving, enabled = !isSaving && !isDeleting && canSave, onSave = onSave)
-        if (delete != null) {
+        if (delete != null && !isKeyboardUp) {
             DeleteButton(delete = delete, isDeleting = isDeleting, enabled = !isSaving && !isDeleting)
         }
     }
 }
+
+/** The gap between Save and the keyboard. */
+private val keyboardGap = 12.dp
 
 /** The empty space under Delete's line of words, inside its tap area. */
 private val deleteBottomSpace = 12.dp

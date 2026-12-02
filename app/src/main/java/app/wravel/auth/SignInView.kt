@@ -42,6 +42,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalFocusManager
@@ -66,9 +68,12 @@ import app.wravel.appError
 import app.wravel.appField
 import app.wravel.appFieldCornerRadius
 import app.wravel.appFieldTextColor
+import app.wravel.edgesStartTyping
+import app.wravel.keepsInView
 import app.wravel.medium
 import app.wravel.networking.localizedDescription
 import app.wravel.plainClickable
+import app.wravel.tapOutsideDismissesKeyboard
 import app.wravel.white
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -91,6 +96,8 @@ fun SignInView(modifier: Modifier = Modifier) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     fun submit() {
+        // The keyboard's Go can submit again while the first try is still going.
+        if (isWorking) return
         errorMessage = null
         isWorking = true
         focusManager.clearFocus()
@@ -117,6 +124,7 @@ fun SignInView(modifier: Modifier = Modifier) {
             .systemBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
+            .tapOutsideDismissesKeyboard()
             .padding(24.dp)
             .padding(top = 60.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -227,13 +235,20 @@ private fun PasswordField(
     modifier: Modifier = Modifier,
 ) {
     var isRevealed by rememberSaveable { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
     Box(modifier, contentAlignment = Alignment.CenterEnd) {
         PlainTextField(
             text = text,
             onTextChange = onTextChange,
             placeholder = "Password",
             // Keep the text clear of the eye on both sides so it stays centered.
-            modifier = Modifier.fillMaxWidth().appField().padding(horizontal = 30.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .keepsInView()
+                .edgesStartTyping(focusRequester)
+                .appField()
+                .padding(horizontal = 30.dp)
+                .focusRequester(focusRequester),
             textStyle = fieldStyle,
             color = appFieldTextColor,
             placeholderColor = Color.Black.copy(alpha = 0.3f),
