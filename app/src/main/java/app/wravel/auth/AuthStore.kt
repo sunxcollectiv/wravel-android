@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.wravel.AccountAPI
 import app.wravel.WravelApp
 import app.wravel.PushNotifications
 import app.wravel.networking.APIClient
@@ -105,6 +106,16 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
                 }
             }
         }
+        clear()
+    }
+
+    /**
+     * Deletes the account after the server checks `password`, then signs out here.
+     * The server ends every session and drops the push devices with the account, so
+     * there's nothing to tell it on the way out.
+     */
+    suspend fun deleteAccount(password: String) {
+        api.sendIgnoringResponse(AccountAPI.delete(password = password))
         clear()
     }
 

@@ -99,7 +99,8 @@ fun HomeView(modifier: Modifier = Modifier) {
     val credits = remember { CreditStore() }
     val pricing = remember { PricingStore() }
     var showingNotifications by remember { mutableStateOf(false) }
-    var showingCredits by remember { mutableStateOf(false) }
+    /** The page opened from the drawer, if any. */
+    var drawerPage by remember { mutableStateOf<DrawerPage?>(null) }
     var showingAddTrip by remember { mutableStateOf(false) }
     /** The trip whose itinerary is open, by id so the screen reads the latest copy. */
     var openedTripId by remember { mutableStateOf<String?>(null) }
@@ -135,7 +136,7 @@ fun HomeView(modifier: Modifier = Modifier) {
         LeadingDrawer(
             isOpen = isDrawerOpen,
             onIsOpenChange = { isDrawerOpen = it },
-            edgeSwipeEnabled = openedTripId == null && !showingNotifications && !showingCredits,
+            edgeSwipeEnabled = openedTripId == null && !showingNotifications && drawerPage == null,
             // Behind the whole stack, over the app's terracotta, so a trip zooming in or out
             // shows this at its rounded corners.
             modifier = modifier.background(Brush.tripsBackground),
@@ -157,7 +158,7 @@ fun HomeView(modifier: Modifier = Modifier) {
                             editingTrip = it
                         },
                         modifier = Modifier
-                            .coveredByPushedScreen(showingNotifications || showingCredits)
+                            .coveredByPushedScreen(showingNotifications || drawerPage != null)
                             // Out of accessibility's sight under an open trip, which covers it.
                             .then(if (openedTripId != null) Modifier.clearAndSetSemantics {} else Modifier),
                     )
@@ -187,17 +188,23 @@ fun HomeView(modifier: Modifier = Modifier) {
                     PushedScreen(isPresented = showingNotifications, onBack = { showingNotifications = false }) {
                         NotificationsView(store = notifications, trip = trip, onBack = { showingNotifications = false })
                     }
-                    PushedScreen(isPresented = showingCredits, onBack = { showingCredits = false }) {
-                        CreditsView(onBack = { showingCredits = false })
+                    // Keeps showing the page it's closing while it slides away.
+                    val shownDrawerPage = lastPresented(drawerPage)
+                    PushedScreen(isPresented = drawerPage != null, onBack = { drawerPage = null }) {
+                        when (shownDrawerPage) {
+                            DrawerPage.Credits -> CreditsView(onBack = { drawerPage = null })
+                            DrawerPage.Account -> AccountView(onBack = { drawerPage = null })
+                            null -> {}
+                        }
                     }
                 }
             },
             drawer = {
                 ProfileDrawer(
                     onSignOut = { isDrawerOpen = false },
-                    onOpenCredits = {
+                    onOpenPage = { page ->
                         isDrawerOpen = false
-                        showingCredits = true
+                        drawerPage = page
                     },
                 )
             },
@@ -262,7 +269,7 @@ fun HomeView(modifier: Modifier = Modifier) {
         if (found == null) return@LaunchedEffect
         isDrawerOpen = false
         showingNotifications = false
-        showingCredits = false
+        drawerPage = null
         openedTripId = found.id
     }
 }

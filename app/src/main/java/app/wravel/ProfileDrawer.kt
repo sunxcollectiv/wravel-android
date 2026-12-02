@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material3.Icon
@@ -47,15 +48,15 @@ import app.wravel.auth.LocalAuthStore
 import app.wravel.auth.User
 
 /**
- * The account drawer on the trips screen: who's signed in, their credits, and
- * signing out.
+ * The account drawer on the trips screen: who's signed in, their credits, their
+ * account, and signing out.
  */
 @Composable
 fun ProfileDrawer(
     /** Called before signing out, so the drawer can close first. */
     onSignOut: () -> Unit = {},
-    /** Opens the credits page; the drawer closes as it does. */
-    onOpenCredits: () -> Unit = {},
+    /** Opens one of the drawer's pages; the drawer closes as it does. */
+    onOpenPage: (DrawerPage) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val auth = LocalAuthStore.current
@@ -82,15 +83,12 @@ fun ProfileDrawer(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .padding(bottom = 24.dp)
-                    .fillMaxWidth()
-                    .plainClickable(onClick = onOpenCredits),
-                verticalAlignment = Alignment.CenterVertically,
+            DrawerPageRow(
+                "Credits",
+                Icons.Rounded.CreditCard,
+                onClick = { onOpenPage(DrawerPage.Credits) },
+                modifier = Modifier.padding(bottom = 24.dp),
             ) {
-                DrawerLabel("Credits", Icons.Rounded.CreditCard)
-                Spacer(Modifier.weight(1f))
                 val balance = credits.balanceCents
                 if (balance != null) {
                     Text(
@@ -100,13 +98,14 @@ fun ProfileDrawer(
                         modifier = Modifier.padding(end = 8.dp),
                     )
                 }
-                Icon(
-                    Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = Color.appForeground.copy(alpha = 0.5f),
-                    modifier = Modifier.size(scaledSymbolSize(AppFont.footnote, scale = 1.4f)),
-                )
             }
+
+            DrawerPageRow(
+                "Account",
+                Icons.Rounded.AccountCircle,
+                onClick = { onOpenPage(DrawerPage.Account) },
+                modifier = Modifier.padding(bottom = 24.dp),
+            )
 
             DrawerLabel(
                 "Sign Out",
@@ -130,6 +129,42 @@ fun ProfileDrawer(
             }
         ),
     )
+}
+
+/** A page the drawer opens, pushed over the trips screen. */
+enum class DrawerPage {
+    Credits,
+    Account,
+}
+
+/**
+ * A drawer row that opens a page: its label, anything to show beside it (e.g. the
+ * balance), and a chevron.
+ */
+@Composable
+private fun DrawerPageRow(
+    title: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .plainClickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DrawerLabel(title, icon)
+        Spacer(Modifier.weight(1f))
+        trailing()
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = Color.appForeground.copy(alpha = 0.5f),
+            modifier = Modifier.size(scaledSymbolSize(AppFont.footnote, scale = 1.4f)),
+        )
+    }
 }
 
 /** A drawer row's icon and title, in the body font's semibold. */

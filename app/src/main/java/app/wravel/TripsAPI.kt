@@ -27,14 +27,14 @@ import java.util.Locale
 @Serializable
 data class Trip(
     val id: String,
-    val title: String,
+    override val title: String,
     val description: String? = null,
     /**
      * Calendar dates in "yyyy-MM-dd" form (the API's `date` type, no time component),
      * so they're kept as strings rather than instants.
      */
-    val startDate: String,
-    val endDate: String,
+    override val startDate: String,
+    override val endDate: String,
     val coverImageUrl: String? = null,
     /**
      * The areas (countries/cities) this trip covers, in order. Optional so trips
@@ -74,7 +74,7 @@ data class Trip(
     val priceSchedule: String? = null,
     val createdAt: Instant,
     val updatedAt: Instant,
-) {
+) : DatedTrip {
     companion object {
         /**
          * Today as a "yyyy-MM-dd" date in the device's time zone, for comparing with trip
@@ -148,8 +148,18 @@ internal fun isoDate(string: String): LocalDate? =
         null
     }
 
+/**
+ * A trip as the server names it: its title and "yyyy-MM-dd" dates. `Trip` and the
+ * smaller trip shapes some endpoints send (e.g. the account deletion check).
+ */
+interface DatedTrip {
+    val title: String
+    val startDate: String
+    val endDate: String
+}
+
 /** A human-readable date range, e.g. "Nov 1 – Nov 5, 2026". */
-val Trip.dateRangeText: String
+val DatedTrip.dateRangeText: String
     get() {
         val start = isoDate(startDate)
         val end = isoDate(endDate)
