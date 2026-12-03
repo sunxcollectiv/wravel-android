@@ -110,6 +110,12 @@ data class Endpoint(
      * (read back with `APIClient.cached`). For GETs only.
      */
     val cachesResponse: Boolean = false,
+    /**
+     * The request carries the user's password for the server to check, so a 401 means
+     * that password was wrong, not that the session expired: it's thrown as `Server`
+     * with the server's message rather than `Unauthorized`.
+     */
+    val checksPassword: Boolean = false,
 ) {
     /** What a cached response is saved under. */
     val cacheKey: String
@@ -299,7 +305,7 @@ class APIClient(
                 data
             }
             // An authenticated request was rejected: the token is missing or expired.
-            status == 401 && endpoint.requiresAuth -> throw APIError.Unauthorized()
+            status == 401 && endpoint.requiresAuth && !endpoint.checksPassword -> throw APIError.Unauthorized()
             // Includes a 401 from login (wrong credentials): surface the server's message.
             else -> throw APIError.Server(status, errorMessage(data))
         }
@@ -348,7 +354,8 @@ class APIClient(
      * Pulls a human-readable message out of an error body.
      *
      * FastAPI returns `{"detail": "..."}` for simple errors and
-     * `{"detail": [{"msg": "...", ...}]}` for validation errors; we also accept
+     * `{"detail": [{"msg": "...", ...}]}` for validation errors, and some send
+     * `{"detail": {"message": "...", ...}}`; we also accept
      * `{"error": "..."}` / `{"message": "..."}` as a fallback.
      */
     private fun errorMessage(data: String): String? {
@@ -361,6 +368,9 @@ class APIClient(
         fun string(key: String): String? = (json[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
         string("detail")?.let { return it }
+        // An error carrying more than a message, e.g. a 409 with what's in the way.
+        ((json["detail"] as? JsonObject)?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            ?.let { return it }
         (json["detail"] as? JsonArray)?.let { items ->
             val messages = items.mapNotNull { item ->
                 ((item as? JsonObject)?.get("msg") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
