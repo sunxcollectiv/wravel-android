@@ -21,13 +21,6 @@ val secrets: Map<*, *> = file("src/main/assets/Secrets.json")
     ?.let { JsonSlurper().parse(it) as? Map<*, *> }
     ?: emptyMap<String, String>()
 
-/// Play rejects an upload whose versionCode isn't higher than the last one, so it
-/// defaults to the number of commits on HEAD. That only goes up on main, so build
-/// uploads from there: a branch can count higher than main does after a squash merge.
-/// Pass -Pwravel.versionCode=… (and -Pwravel.versionName=…) to set either by hand.
-val gitCommitCount: Int = providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-    .standardOutput.asText.get().trim().toInt()
-
 /// The upload key that signs release builds for Play. Keep the keystore and these four
 /// properties out of the repo, in ~/.gradle/gradle.properties:
 ///     wravel.signing.storeFile=/absolute/path/to/wravel-upload.jks
@@ -47,8 +40,8 @@ android {
         applicationId = "app.wravel"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("wravel.versionCode").orNull?.toInt() ?: gitCommitCount
-        versionName = providers.gradleProperty("wravel.versionName").orNull ?: "1.0"
+        versionCode = 1
+        versionName = "1.0"
 
         manifestPlaceholders["googleMapsApiKey"] = secrets["GoogleMapsAPIKey"] ?: secrets["GooglePlacesAPIKey"] ?: ""
     }
