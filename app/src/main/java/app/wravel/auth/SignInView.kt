@@ -83,7 +83,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Mode {
-    SignIn, SignUp
+    SignIn, SignUp, ForgotPassword
 }
 
 @Composable
@@ -112,15 +112,27 @@ fun SignInView(modifier: Modifier = Modifier) {
         verifyingEmail = sentTo
     }
 
+    fun switchMode(newMode: Mode) {
+        mode = newMode
+        errorMessage = null
+        notice = null
+    }
+
     fun submit() {
         // The keyboard's Go can submit again while the first try is still going.
         if (isWorking) return
         errorMessage = null
+        notice = null
         isWorking = true
         focusManager.clearFocus()
         scope.launch {
             try {
                 when (mode) {
+                    Mode.ForgotPassword -> {
+                        auth.requestPasswordReset(email = email)
+                        notice = "If there's a Wravel account for ${email.trim()}, we've emailed it a link. " +
+                            "It works for 30 minutes; open it on this phone."
+                    }
                     Mode.SignIn -> auth.signIn(email = email, password = password)
                     Mode.SignUp -> startVerifying(auth.signUp(name = name, email = email, password = password))
                 }
@@ -220,6 +232,16 @@ fun SignInView(modifier: Modifier = Modifier) {
                     notice = null
                 },
             )
+        } else if (mode == Mode.ForgotPassword) {
+            ForgotPassword(
+                email = email,
+                onEmailChange = { email = it },
+                errorMessage = errorMessage,
+                notice = notice,
+                isWorking = isWorking,
+                onSubmit = ::submit,
+                onBack = { switchMode(Mode.SignIn) },
+            )
         } else {
             Form(
                 mode = mode,
@@ -232,10 +254,8 @@ fun SignInView(modifier: Modifier = Modifier) {
                 errorMessage = errorMessage,
                 isWorking = isWorking,
                 onSubmit = ::submit,
-                onSwitchMode = {
-                    mode = if (mode == Mode.SignIn) Mode.SignUp else Mode.SignIn
-                    errorMessage = null
-                },
+                onSwitchMode = { switchMode(if (mode == Mode.SignIn) Mode.SignUp else Mode.SignIn) },
+                onForgotPassword = { switchMode(Mode.ForgotPassword) },
             )
         }
     }
@@ -255,6 +275,7 @@ private fun Form(
     isWorking: Boolean,
     onSubmit: () -> Unit,
     onSwitchMode: () -> Unit,
+    onForgotPassword: () -> Unit,
 ) {
     Column {
         // Brings the gap under it, so there's none left behind while it's hidden.
@@ -286,6 +307,16 @@ private fun Form(
             modifier = Modifier.padding(top = fieldSpacing),
             onGo = onSubmit,
         )
+        AnimatedVisibility(visible = mode == Mode.SignIn, modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Text(
+                    "Forgot password?",
+                    style = AppFont.footnote,
+                    color = LocalTint.current,
+                    modifier = Modifier.padding(top = fieldSpacing).plainClickable(onClick = onForgotPassword),
+                )
+            }
+        }
     }
 
     ErrorBanner(errorMessage)
@@ -302,6 +333,63 @@ private fun Form(
         style = AppFont.footnote,
         color = LocalTint.current,
         modifier = Modifier.plainClickable(onClick = onSwitchMode),
+    )
+}
+
+/** Asking for a password reset link by email. */
+@Composable
+private fun ForgotPassword(
+    email: String,
+    onEmailChange: (String) -> Unit,
+    errorMessage: String?,
+    notice: String?,
+    isWorking: Boolean,
+    onSubmit: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val secondary = LocalContentColor.current.copy(alpha = 0.6f)
+
+    Text(
+        "Enter your account's email and we'll send you a link to choose a new password.",
+        style = AppFont.subheadline,
+        color = secondary,
+        textAlign = TextAlign.Center,
+    )
+
+    AppTextField(
+        text = email,
+        onTextChange = onEmailChange,
+        placeholder = "Email",
+        textStyle = fieldStyle,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Email,
+            imeAction = ImeAction.Send,
+        ),
+        keyboardActions = KeyboardActions(onSend = { onSubmit() }),
+    )
+
+    ErrorBanner(errorMessage)
+
+    AnimatedVisibility(visible = notice != null, enter = fadeIn(), exit = fadeOut()) {
+        var shownNotice by remember { mutableStateOf("") }
+        notice?.let { shownNotice = it }
+        Text(shownNotice, style = AppFont.footnote, color = secondary, textAlign = TextAlign.Center)
+    }
+
+    ProminentFormButton(
+        title = if (notice == null) "Email Me a Link" else "Send Another Link",
+        onClick = onSubmit,
+        enabled = !isWorking,
+        isWorking = isWorking,
+    )
+
+    Text(
+        "Back to sign in",
+        style = AppFont.footnote,
+        color = LocalTint.current,
+        modifier = Modifier.plainClickable(onClick = onBack),
     )
 }
 
@@ -384,7 +472,7 @@ private fun Verification(
 
 /** The error under the fields, fading and scaling in and out. */
 @Composable
-private fun ErrorBanner(errorMessage: String?) {
+internal fun ErrorBanner(errorMessage: String?) {
     // Keeps the last message while it fades out, so the box doesn't empty first.
     var shownError by remember { mutableStateOf("") }
     errorMessage?.let { shownError = it }
@@ -423,7 +511,8 @@ private fun Header(mode: Mode, isVerifying: Boolean) {
             when {
                 isVerifying -> "Confirm your email"
                 mode == Mode.SignIn -> "Where are we going next?"
-                else -> "Create your account"
+                mode == Mode.SignUp -> "Create your account"
+                else -> "Reset your password"
             },
             color = LocalContentColor.current.copy(alpha = 0.6f),
         )
@@ -435,14 +524,14 @@ private fun Header(mode: Mode, isVerifying: Boolean) {
  * the text. Switching keeps the keyboard up, since it's the same field throughout.
  */
 @Composable
-private fun PasswordField(
+internal fun PasswordField(
     text: String,
     onTextChange: (String) -> Unit,
     onGo: () -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     var isRevealed by rememberSaveable { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
     Box(modifier, contentAlignment = Alignment.CenterEnd) {
         PlainTextField(
             text = text,

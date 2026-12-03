@@ -23,6 +23,8 @@ import java.time.Instant
  *     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
  *     POST /auth/verify-email  { email, code, password }              -> TokenRead
  *     POST /auth/resend-code   { email }                              -> 204 (no body)
+ *     POST /auth/forgot-password  { email }                           -> 204 (emails a reset link if there's an account)
+ *     POST /auth/reset-password   { token, password }                 -> TokenRead
  *     POST /auth/logout                                               -> 204 (no body)
  *     GET  /users/me                                                  -> UserRead
  */
@@ -52,7 +54,18 @@ object AuthAPI {
     @Serializable
     data class ResendCodeRequest(val email: String)
 
-    /** `TokenRead`: returned by login and verify-email. */
+    /** `ForgotPasswordRequest`: body for `POST /auth/forgot-password`. */
+    @Serializable
+    data class ForgotPasswordRequest(val email: String)
+
+    /**
+     * `PasswordResetRequest`: body for `POST /auth/reset-password`. `token` comes from
+     * the emailed link (see `PasswordResetLink`).
+     */
+    @Serializable
+    data class ResetPasswordRequest(val token: String, val password: String)
+
+    /** `TokenRead`: returned by login, verify-email and reset-password. */
     @Serializable
     data class Session(val token: String, val expiresAt: Instant, val user: User)
 
@@ -85,6 +98,20 @@ object AuthAPI {
         path = "/auth/resend-code",
         method = HTTPMethod.POST,
         body = jsonBody(ResendCodeRequest(email = email)),
+        requiresAuth = false,
+    )
+
+    fun forgotPassword(email: String) = Endpoint(
+        path = "/auth/forgot-password",
+        method = HTTPMethod.POST,
+        body = jsonBody(ForgotPasswordRequest(email = email)),
+        requiresAuth = false,
+    )
+
+    fun resetPassword(token: String, password: String) = Endpoint(
+        path = "/auth/reset-password",
+        method = HTTPMethod.POST,
+        body = jsonBody(ResetPasswordRequest(token = token, password = password)),
         requiresAuth = false,
     )
 

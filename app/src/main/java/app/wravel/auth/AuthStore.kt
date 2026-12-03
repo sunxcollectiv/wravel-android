@@ -8,6 +8,7 @@
 package app.wravel.auth
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -63,6 +64,14 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         private set
 
     val isSignedIn: Boolean get() = currentUser != null
+
+    /**
+     * Counts the sessions started while the app is open. A password reset signs in
+     * afresh even when someone is already signed in here, and the screens under it
+     * start over on the new session.
+     */
+    var sessionNumber by mutableIntStateOf(0)
+        private set
 
     private val userKey = "auth.currentUser"
 
@@ -122,6 +131,33 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         val session = api.send<AuthAPI.Session>(
             AuthAPI.verifyEmail(email = email, code = digits, password = password)
         )
+        save(session)
+    }
+
+    /**
+     * Has the server email a link for choosing a new password. It answers the same
+     * whether or not the email has an account, so this can't tell which do.
+     */
+    suspend fun requestPasswordReset(email: String) {
+        val trimmed = email.trimWhitespaces().lowercase()
+        if (trimmed.isEmpty()) throw AuthError.MissingFields()
+        if (!trimmed.contains("@") || !trimmed.contains(".")) throw AuthError.InvalidEmail()
+        api.sendIgnoringResponse(AuthAPI.forgotPassword(email = trimmed))
+    }
+
+    /**
+     * Sets a new password with the token from a reset link, which signs in as that
+     * account. The server signs out every other device, and drops this one's push
+     * registration too, so the screens after it register again.
+     */
+    suspend fun resetPassword(token: String, newPassword: String) {
+        if (newPassword.isEmpty()) throw AuthError.MissingFields()
+        if (newPassword.length < 8) throw AuthError.PasswordTooShort()
+        val session = api.send<AuthAPI.Session>(AuthAPI.resetPassword(token = token, password = newPassword))
+        // The link may be for a different account than the one signed in here; that
+        // account's saved trips mustn't show for this one.
+        val user = currentUser
+        if (user != null && user.id != session.user.id) ResponseCache.shared.removeAll()
         save(session)
     }
 
@@ -189,6 +225,7 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         api.token = session.token
         Keychain.set(session.token, tokenKey)
         setUser(session.user)
+        sessionNumber++
     }
 
     private fun clear() {
