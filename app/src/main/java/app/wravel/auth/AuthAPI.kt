@@ -18,8 +18,11 @@ import java.time.Instant
 /**
  * Request and response shapes for the backend's auth endpoints.
  *
- *     POST /auth/login     { email, password }                        -> TokenRead
- *     POST /auth/register  { email, password, display_name, ... }     -> TokenRead (201)
+ *     POST /auth/login         { email, password }                    -> TokenRead
+ *                                                                       (403 if the email isn't verified yet; a new code is sent)
+ *     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
+ *     POST /auth/verify-email  { email, code, password }              -> TokenRead
+ *     POST /auth/resend-code   { email }                              -> 204 (no body)
  *     POST /auth/logout                                               -> 204 (no body)
  *     GET  /users/me                                                  -> UserRead
  */
@@ -37,9 +40,25 @@ object AuthAPI {
         val avatarUrl: String? = null,
     )
 
-    /** `TokenRead`: returned by login and register. */
+    /**
+     * `EmailVerificationRequest`: body for `POST /auth/verify-email`. The password is
+     * the one registered with: registering an unverified email again replaces it, so
+     * the code alone can't hand the account to whoever registered last.
+     */
+    @Serializable
+    data class VerifyEmailRequest(val email: String, val code: String, val password: String)
+
+    /** `ResendCodeRequest`: body for `POST /auth/resend-code`. */
+    @Serializable
+    data class ResendCodeRequest(val email: String)
+
+    /** `TokenRead`: returned by login and verify-email. */
     @Serializable
     data class Session(val token: String, val expiresAt: Instant, val user: User)
+
+    /** `VerificationSent`: returned by register: a code is on its way to `email`. */
+    @Serializable
+    data class VerificationSent(val email: String, val expiresAt: Instant)
 
     fun login(email: String, password: String) = Endpoint(
         path = "/auth/login",
@@ -52,6 +71,20 @@ object AuthAPI {
         path = "/auth/register",
         method = HTTPMethod.POST,
         body = jsonBody(RegisterRequest(email = email, password = password, displayName = displayName, avatarUrl = avatarUrl)),
+        requiresAuth = false,
+    )
+
+    fun verifyEmail(email: String, code: String, password: String) = Endpoint(
+        path = "/auth/verify-email",
+        method = HTTPMethod.POST,
+        body = jsonBody(VerifyEmailRequest(email = email, code = code, password = password)),
+        requiresAuth = false,
+    )
+
+    fun resendCode(email: String) = Endpoint(
+        path = "/auth/resend-code",
+        method = HTTPMethod.POST,
+        body = jsonBody(ResendCodeRequest(email = email)),
         requiresAuth = false,
     )
 

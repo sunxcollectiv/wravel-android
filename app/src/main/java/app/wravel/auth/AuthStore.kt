@@ -42,6 +42,13 @@ sealed class AuthError(message: String) : Exception(message) {
     class MissingFields : AuthError("Please fill in all fields.")
     class InvalidEmail : AuthError("Please enter a valid email address.")
     class PasswordTooShort : AuthError("Password must be at least 8 characters.")
+    class MissingCode : AuthError("Enter the 6-digit code from the email.")
+
+    /**
+     * The password was right but the email isn't confirmed yet. The server has emailed
+     * a new code to `email`, so the next step is entering it.
+     */
+    class EmailUnverified(val email: String) : AuthError("Confirm your email to sign in.")
 }
 
 /**
@@ -74,20 +81,56 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         }
     }
 
+    /**
+     * Throws `AuthError.EmailUnverified` when the account hasn't confirmed its email
+     * yet; the server has sent a new code, so go on to `verifyEmail`.
+     */
     suspend fun signIn(email: String, password: String) {
         val validEmail = validate(email, password)
-        val session = api.send<AuthAPI.Session>(AuthAPI.login(email = validEmail, password = password))
+        val session = try {
+            api.send<AuthAPI.Session>(AuthAPI.login(email = validEmail, password = password))
+        } catch (error: APIError.Server) {
+            // Login's only 403: right password, email not verified yet.
+            if (error.status == 403) throw AuthError.EmailUnverified(validEmail)
+            throw error
+        }
         save(session)
     }
 
-    suspend fun signUp(name: String, email: String, password: String) {
+    /**
+     * Creates the account and has the server email a code to confirm the address.
+     * Doesn't sign in: that's `verifyEmail` with the code. Returns the email the code
+     * went to.
+     */
+    suspend fun signUp(name: String, email: String, password: String): String {
         val trimmedName = name.trimWhitespaces()
         if (trimmedName.isEmpty()) throw AuthError.MissingFields()
         val validEmail = validate(email, password)
-        val session = api.send<AuthAPI.Session>(
+        val sent = api.send<AuthAPI.VerificationSent>(
             AuthAPI.register(email = validEmail, password = password, displayName = trimmedName)
         )
+        return sent.email
+    }
+
+    /**
+     * Confirms `email` with the code it was sent and the password it was registered
+     * (or just signed in) with, which signs in.
+     */
+    suspend fun verifyEmail(email: String, code: String, password: String) {
+        val digits = code.filter { it in '0'..'9' }
+        if (digits.isEmpty()) throw AuthError.MissingCode()
+        val session = api.send<AuthAPI.Session>(
+            AuthAPI.verifyEmail(email = email, code = digits, password = password)
+        )
         save(session)
+    }
+
+    /**
+     * Asks for a new code. The server sends at most one a minute, and answers the same
+     * whether or not it sent one.
+     */
+    suspend fun resendCode(email: String) {
+        api.sendIgnoringResponse(AuthAPI.resendCode(email = email))
     }
 
     fun signOut() {

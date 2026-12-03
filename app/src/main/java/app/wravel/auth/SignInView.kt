@@ -34,6 +34,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import app.wravel.PlainTextField
 import app.wravel.ProminentFormButton
 import app.wravel.WravelMark
 import app.wravel.appError
+import app.wravel.bold
 import app.wravel.appField
 import app.wravel.appFieldCornerRadius
 import app.wravel.appFieldTextColor
@@ -76,6 +79,7 @@ import app.wravel.plainClickable
 import app.wravel.tapOutsideDismissesKeyboard
 import app.wravel.white
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Mode {
@@ -94,6 +98,19 @@ fun SignInView(modifier: Modifier = Modifier) {
     var password by rememberSaveable { mutableStateOf("") }
     var isWorking by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    // Set once a code has been emailed: the screen asks for it instead of the form.
+    var verifyingEmail by rememberSaveable { mutableStateOf<String?>(null) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var codeSentAt by rememberSaveable { mutableLongStateOf(0L) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val codeFocus = remember { FocusRequester() }
+
+    fun startVerifying(sentTo: String) {
+        code = ""
+        notice = null
+        codeSentAt = System.currentTimeMillis()
+        verifyingEmail = sentTo
+    }
 
     fun submit() {
         // The keyboard's Go can submit again while the first try is still going.
@@ -105,8 +122,54 @@ fun SignInView(modifier: Modifier = Modifier) {
             try {
                 when (mode) {
                     Mode.SignIn -> auth.signIn(email = email, password = password)
-                    Mode.SignUp -> auth.signUp(name = name, email = email, password = password)
+                    Mode.SignUp -> startVerifying(auth.signUp(name = name, email = email, password = password))
                 }
+            } catch (error: AuthError.EmailUnverified) {
+                // Signed up earlier but never confirmed: the server just sent a new code.
+                startVerifying(error.email)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                errorMessage = error.localizedDescription
+            } finally {
+                isWorking = false
+            }
+        }
+    }
+
+    fun verify() {
+        val sentTo = verifyingEmail ?: return
+        if (isWorking) return
+        errorMessage = null
+        notice = null
+        isWorking = true
+        scope.launch {
+            try {
+                // The password from the form, which stays filled in behind this step.
+                auth.verifyEmail(email = sentTo, code = code, password = password)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                errorMessage = error.localizedDescription
+                code = ""
+                codeFocus.requestFocus()
+            } finally {
+                isWorking = false
+            }
+        }
+    }
+
+    fun resend(sentTo: String) {
+        if (isWorking) return
+        errorMessage = null
+        notice = null
+        isWorking = true
+        scope.launch {
+            try {
+                auth.resendCode(email = sentTo)
+                codeSentAt = System.currentTimeMillis()
+                code = ""
+                notice = "We sent a new code. Any earlier code no longer works."
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -130,83 +193,223 @@ fun SignInView(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Header(mode)
+        Header(mode, isVerifying = verifyingEmail != null)
 
-        Column {
-            // Brings the gap under it, so there's none left behind while it's hidden.
-            AnimatedVisibility(visible = mode == Mode.SignUp) {
-                AppTextField(
-                    text = name,
-                    onTextChange = { name = it },
-                    placeholder = "Name",
-                    modifier = Modifier.padding(bottom = fieldSpacing),
-                    textStyle = fieldStyle,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                )
-            }
+        val sentTo = verifyingEmail
+        if (sentTo != null) {
+            Verification(
+                email = sentTo,
+                code = code,
+                onCodeChange = { new ->
+                    val digits = new.filter { it in '0'..'9' }.take(codeLength)
+                    code = digits
+                    // A full code (typed or pasted from the email) goes straight in.
+                    if (digits.length == codeLength) verify()
+                },
+                codeFocus = codeFocus,
+                codeSentAt = codeSentAt,
+                errorMessage = errorMessage,
+                notice = notice,
+                isWorking = isWorking,
+                onVerify = ::verify,
+                onResend = { resend(sentTo) },
+                onChangeEmail = {
+                    verifyingEmail = null
+                    code = ""
+                    errorMessage = null
+                    notice = null
+                },
+            )
+        } else {
+            Form(
+                mode = mode,
+                name = name,
+                onNameChange = { name = it },
+                email = email,
+                onEmailChange = { email = it },
+                password = password,
+                onPasswordChange = { password = it },
+                errorMessage = errorMessage,
+                isWorking = isWorking,
+                onSubmit = ::submit,
+                onSwitchMode = {
+                    mode = if (mode == Mode.SignIn) Mode.SignUp else Mode.SignIn
+                    errorMessage = null
+                },
+            )
+        }
+    }
+}
+
+/** Name (when signing up), email and password, and the button that sends them. */
+@Composable
+private fun Form(
+    mode: Mode,
+    name: String,
+    onNameChange: (String) -> Unit,
+    email: String,
+    onEmailChange: (String) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+    errorMessage: String?,
+    isWorking: Boolean,
+    onSubmit: () -> Unit,
+    onSwitchMode: () -> Unit,
+) {
+    Column {
+        // Brings the gap under it, so there's none left behind while it's hidden.
+        AnimatedVisibility(visible = mode == Mode.SignUp) {
             AppTextField(
-                text = email,
-                onTextChange = { email = it },
-                placeholder = "Email",
+                text = name,
+                onTextChange = onNameChange,
+                placeholder = "Name",
+                modifier = Modifier.padding(bottom = fieldSpacing),
                 textStyle = fieldStyle,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Next,
-                ),
-            )
-            PasswordField(
-                text = password,
-                onTextChange = { password = it },
-                modifier = Modifier.padding(top = fieldSpacing),
-                onGo = ::submit,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
             )
         }
-
-        // Keeps the last message while it fades out, so the box doesn't empty first.
-        var shownError by remember { mutableStateOf("") }
-        errorMessage?.let { shownError = it }
-        AnimatedVisibility(
-            visible = errorMessage != null,
-            enter = fadeIn(AppAnimation.steepEase(errorDuration)) +
-                scaleIn(AppAnimation.steepEase(errorDuration), initialScale = 0.95f, transformOrigin = TransformOrigin(0.5f, 0f)),
-            exit = fadeOut(AppAnimation.steepEase(errorDuration)) +
-                scaleOut(AppAnimation.steepEase(errorDuration), targetScale = 0.95f, transformOrigin = TransformOrigin(0.5f, 0f)),
-        ) {
-            Text(
-                shownError,
-                style = AppFont.footnote,
-                color = Color.appError,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.appError.copy(alpha = 0.15f), RoundedCornerShape(appFieldCornerRadius))
-                    .padding(14.dp)
-                    .animateContentSize(AppAnimation.steepEase(errorDuration)),
-            )
-        }
-
-        ProminentFormButton(
-            title = if (mode == Mode.SignIn) "Sign In" else "Create Account",
-            onClick = ::submit,
-            enabled = !isWorking,
-            isWorking = isWorking,
+        AppTextField(
+            text = email,
+            onTextChange = onEmailChange,
+            placeholder = "Email",
+            textStyle = fieldStyle,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Next,
+            ),
         )
+        PasswordField(
+            text = password,
+            onTextChange = onPasswordChange,
+            modifier = Modifier.padding(top = fieldSpacing),
+            onGo = onSubmit,
+        )
+    }
 
+    ErrorBanner(errorMessage)
+
+    ProminentFormButton(
+        title = if (mode == Mode.SignIn) "Sign In" else "Create Account",
+        onClick = onSubmit,
+        enabled = !isWorking,
+        isWorking = isWorking,
+    )
+
+    Text(
+        if (mode == Mode.SignIn) "Don't have an account? Sign up" else "Already have an account? Sign in",
+        style = AppFont.footnote,
+        color = LocalTint.current,
+        modifier = Modifier.plainClickable(onClick = onSwitchMode),
+    )
+}
+
+/** Entering the code that was emailed to `email`, which finishes signing up (or in). */
+@Composable
+private fun Verification(
+    email: String,
+    code: String,
+    onCodeChange: (String) -> Unit,
+    codeFocus: FocusRequester,
+    codeSentAt: Long,
+    errorMessage: String?,
+    notice: String?,
+    isWorking: Boolean,
+    onVerify: () -> Unit,
+    onResend: () -> Unit,
+    onChangeEmail: () -> Unit,
+) {
+    val secondary = LocalContentColor.current.copy(alpha = 0.6f)
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("We sent a 6-digit code to", style = AppFont.subheadline, color = secondary, textAlign = TextAlign.Center)
+        Text(email, style = AppFont.subheadline.bold, textAlign = TextAlign.Center)
+    }
+
+    AppTextField(
+        text = code,
+        onTextChange = onCodeChange,
+        placeholder = "6-digit code",
+        modifier = Modifier.focusRequester(codeFocus),
+        textStyle = codeStyle,
+        keyboardOptions = KeyboardOptions(
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.NumberPassword,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onVerify() }),
+    )
+    LaunchedEffect(Unit) { codeFocus.requestFocus() }
+
+    ErrorBanner(errorMessage)
+
+    if (notice != null) {
+        Text(notice, style = AppFont.footnote, color = secondary, textAlign = TextAlign.Center)
+    }
+
+    ProminentFormButton(
+        title = "Confirm Email",
+        onClick = onVerify,
+        enabled = !isWorking,
+        isWorking = isWorking,
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Ticks each second until the server will send another code.
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        val wait = ((codeSentAt + resendIntervalMillis - now + 999) / 1000).coerceAtLeast(0)
+        LaunchedEffect(codeSentAt) {
+            while (true) {
+                now = System.currentTimeMillis()
+                if (now >= codeSentAt + resendIntervalMillis) break
+                delay(1000 - now % 1000)
+            }
+        }
+        val canResend = wait == 0L && !isWorking
         Text(
-            if (mode == Mode.SignIn) "Don't have an account? Sign up" else "Already have an account? Sign in",
+            if (wait > 0) "Send a new code in ${wait}s" else "Send a new code",
+            style = AppFont.footnote,
+            color = if (canResend) LocalTint.current else secondary,
+            modifier = Modifier.plainClickable(enabled = canResend, onClick = onResend),
+        )
+        Text(
+            "Use a different email",
             style = AppFont.footnote,
             color = LocalTint.current,
-            modifier = Modifier.plainClickable {
-                mode = if (mode == Mode.SignIn) Mode.SignUp else Mode.SignIn
-                errorMessage = null
-            },
+            modifier = Modifier.plainClickable(onClick = onChangeEmail),
+        )
+    }
+}
+
+/** The error under the fields, fading and scaling in and out. */
+@Composable
+private fun ErrorBanner(errorMessage: String?) {
+    // Keeps the last message while it fades out, so the box doesn't empty first.
+    var shownError by remember { mutableStateOf("") }
+    errorMessage?.let { shownError = it }
+    AnimatedVisibility(
+        visible = errorMessage != null,
+        enter = fadeIn(AppAnimation.steepEase(errorDuration)) +
+            scaleIn(AppAnimation.steepEase(errorDuration), initialScale = 0.95f, transformOrigin = TransformOrigin(0.5f, 0f)),
+        exit = fadeOut(AppAnimation.steepEase(errorDuration)) +
+            scaleOut(AppAnimation.steepEase(errorDuration), targetScale = 0.95f, transformOrigin = TransformOrigin(0.5f, 0f)),
+    ) {
+        Text(
+            shownError,
+            style = AppFont.footnote,
+            color = Color.appError,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.appError.copy(alpha = 0.15f), RoundedCornerShape(appFieldCornerRadius))
+                .padding(14.dp)
+                .animateContentSize(AppAnimation.steepEase(errorDuration)),
         )
     }
 }
 
 @Composable
-private fun Header(mode: Mode) {
+private fun Header(mode: Mode, isVerifying: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
             modifier = Modifier.padding(bottom = 16.dp),
@@ -217,7 +420,11 @@ private fun Header(mode: Mode) {
             Text("wravel", style = AppFont.subheadline.medium.copy(letterSpacing = 1.sp))
         }
         Text(
-            if (mode == Mode.SignIn) "Where are we going next?" else "Create your account",
+            when {
+                isVerifying -> "Confirm your email"
+                mode == Mode.SignIn -> "Where are we going next?"
+                else -> "Create your account"
+            },
             color = LocalContentColor.current.copy(alpha = 0.6f),
         )
     }
@@ -278,6 +485,15 @@ private fun PasswordField(
 }
 
 private val fieldStyle = AppFont.body.copy(textAlign = TextAlign.Center)
+
+/** The code field: bigger, with digits of even width. */
+private val codeStyle = AppFont.title3.copy(textAlign = TextAlign.Center, fontFeatureSettings = "tnum")
+
+/** How many digits the emailed code has. */
+private const val codeLength = 6
+
+/** How long the server waits before it will send another code. */
+private const val resendIntervalMillis = 60_000L
 
 /** The gap between one field and the next. */
 private val fieldSpacing = 12.dp
