@@ -33,6 +33,26 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+                Password reset links from the server's email open the app, as an App
+                Link (the server serves assetlinks.json once its ANDROID_CERT_FINGERPRINTS
+                is set), or as wravel:// from the page the server shows when the link
+                opened in a browser instead.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="api.wravel.app" />
+                <data android:path="/reset-password" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wravel" android:host="reset-password" />
+            </intent-filter>
         </activity>
 
         <!-- Push: the FCM token and incoming messages, and the actions under a trip push. -->

@@ -8,6 +8,7 @@
 package app.wravel.auth
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -42,6 +43,13 @@ sealed class AuthError(message: String) : Exception(message) {
     class MissingFields : AuthError("Please fill in all fields.")
     class InvalidEmail : AuthError("Please enter a valid email address.")
     class PasswordTooShort : AuthError("Password must be at least 8 characters.")
+    class MissingCode : AuthError("Enter the 6-digit code from the email.")
+
+    /**
+     * The password was right but the email isn't confirmed yet. The server has emailed
+     * a new code to `email`, so the next step is entering it.
+     */
+    class EmailUnverified(val email: String) : AuthError("Confirm your email to sign in.")
 }
 
 /**
@@ -56,6 +64,14 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         private set
 
     val isSignedIn: Boolean get() = currentUser != null
+
+    /**
+     * Counts the sessions started while the app is open. A password reset signs in
+     * afresh even when someone is already signed in here, and the screens under it
+     * start over on the new session.
+     */
+    var sessionNumber by mutableIntStateOf(0)
+        private set
 
     private val userKey = "auth.currentUser"
 
@@ -74,20 +90,83 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         }
     }
 
+    /**
+     * Throws `AuthError.EmailUnverified` when the account hasn't confirmed its email
+     * yet; the server has sent a new code, so go on to `verifyEmail`.
+     */
     suspend fun signIn(email: String, password: String) {
         val validEmail = validate(email, password)
-        val session = api.send<AuthAPI.Session>(AuthAPI.login(email = validEmail, password = password))
+        val session = try {
+            api.send<AuthAPI.Session>(AuthAPI.login(email = validEmail, password = password))
+        } catch (error: APIError.Server) {
+            // Login's only 403: right password, email not verified yet.
+            if (error.status == 403) throw AuthError.EmailUnverified(validEmail)
+            throw error
+        }
         save(session)
     }
 
-    suspend fun signUp(name: String, email: String, password: String) {
+    /**
+     * Creates the account and has the server email a code to confirm the address.
+     * Doesn't sign in: that's `verifyEmail` with the code. Returns the email the code
+     * went to.
+     */
+    suspend fun signUp(name: String, email: String, password: String): String {
         val trimmedName = name.trimWhitespaces()
         if (trimmedName.isEmpty()) throw AuthError.MissingFields()
         val validEmail = validate(email, password)
-        val session = api.send<AuthAPI.Session>(
+        val sent = api.send<AuthAPI.VerificationSent>(
             AuthAPI.register(email = validEmail, password = password, displayName = trimmedName)
         )
+        return sent.email
+    }
+
+    /**
+     * Confirms `email` with the code it was sent and the password it was registered
+     * (or just signed in) with, which signs in.
+     */
+    suspend fun verifyEmail(email: String, code: String, password: String) {
+        val digits = code.filter { it in '0'..'9' }
+        if (digits.isEmpty()) throw AuthError.MissingCode()
+        val session = api.send<AuthAPI.Session>(
+            AuthAPI.verifyEmail(email = email, code = digits, password = password)
+        )
         save(session)
+    }
+
+    /**
+     * Has the server email a link for choosing a new password. It answers the same
+     * whether or not the email has an account, so this can't tell which do.
+     */
+    suspend fun requestPasswordReset(email: String) {
+        val trimmed = email.trimWhitespaces().lowercase()
+        if (trimmed.isEmpty()) throw AuthError.MissingFields()
+        if (!trimmed.contains("@") || !trimmed.contains(".")) throw AuthError.InvalidEmail()
+        api.sendIgnoringResponse(AuthAPI.forgotPassword(email = trimmed))
+    }
+
+    /**
+     * Sets a new password with the token from a reset link, which signs in as that
+     * account. The server signs out every other device, and drops this one's push
+     * registration too, so the screens after it register again.
+     */
+    suspend fun resetPassword(token: String, newPassword: String) {
+        if (newPassword.isEmpty()) throw AuthError.MissingFields()
+        if (newPassword.length < 8) throw AuthError.PasswordTooShort()
+        val session = api.send<AuthAPI.Session>(AuthAPI.resetPassword(token = token, password = newPassword))
+        // The link may be for a different account than the one signed in here; that
+        // account's saved trips mustn't show for this one.
+        val user = currentUser
+        if (user != null && user.id != session.user.id) ResponseCache.shared.removeAll()
+        save(session)
+    }
+
+    /**
+     * Asks for a new code. The server sends at most one a minute, and answers the same
+     * whether or not it sent one.
+     */
+    suspend fun resendCode(email: String) {
+        api.sendIgnoringResponse(AuthAPI.resendCode(email = email))
     }
 
     fun signOut() {
@@ -146,6 +225,7 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
         api.token = session.token
         Keychain.set(session.token, tokenKey)
         setUser(session.user)
+        sessionNumber++
     }
 
     private fun clear() {
