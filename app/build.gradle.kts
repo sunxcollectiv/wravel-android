@@ -43,7 +43,10 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        manifestPlaceholders["googleMapsApiKey"] = secrets["GoogleMapsAPIKey"] ?: secrets["GooglePlacesAPIKey"] ?: ""
+        // The Maps key is optional: when it's missing or blank (as in the template), the
+        // map uses the Places key.
+        manifestPlaceholders["googleMapsApiKey"] = listOf("GoogleMapsAPIKey", "GooglePlacesAPIKey")
+            .firstNotNullOfOrNull { (secrets[it] as? String)?.takeIf(String::isNotBlank) } ?: ""
     }
 
     signingConfigs {
