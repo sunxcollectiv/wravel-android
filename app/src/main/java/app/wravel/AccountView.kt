@@ -395,7 +395,9 @@ fun DeleteAccountPopup(
     val canDelete = password.isNotEmpty() && !isDeleting
 
     fun delete() {
-        if (!canDelete) return
+        // Read from the state rather than `canDelete`, which is only as fresh as the
+        // last composition, so two quick submits can't both go out.
+        if (password.isEmpty() || isDeleting) return
         isDeleting = true
         errorMessage = null
         // On the app's scope, so closing the popup mid-request doesn't cancel a
