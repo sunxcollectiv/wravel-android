@@ -40,7 +40,7 @@ android {
         applicationId = "app.wravel"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
+        versionCode = 5
         versionName = "1.0"
 
         // The Maps key is optional: when it's missing or blank (as in the template), the
