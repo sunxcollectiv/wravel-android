@@ -37,7 +37,35 @@ data class User(
     val displayName: String,
     val avatarUrl: String? = null,
     val createdAt: Instant,
+    /**
+     * The legal name, which only the account itself sees. Used to match imported
+     * bookings to this person; empty parts are null.
+     */
+    val firstName: String? = null,
+    val middleName: String? = null,
+    val lastName: String? = null,
 )
+
+/**
+ * A legal name as on a passport, split the way bookings print it. Every part is
+ * optional (some passports have no surname); blank parts become null.
+ */
+class LegalName(first: String? = null, middle: String? = null, last: String? = null) {
+    val first: String? = clean(first)
+    val middle: String? = clean(middle)
+    val last: String? = clean(last)
+
+    override fun equals(other: Any?) =
+        other is LegalName && first == other.first && middle == other.middle && last == other.last
+
+    override fun hashCode() = listOf(first, middle, last).hashCode()
+
+    override fun toString() = "LegalName(first=$first, middle=$middle, last=$last)"
+
+    private companion object {
+        fun clean(part: String?): String? = part?.trimWhitespaces()?.takeIf { it.isNotEmpty() }
+    }
+}
 
 sealed class AuthError(message: String) : Exception(message) {
     class MissingFields : AuthError("Please fill in all fields.")
@@ -111,12 +139,12 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
      * Doesn't sign in: that's `verifyEmail` with the code. Returns the email the code
      * went to.
      */
-    suspend fun signUp(name: String, email: String, password: String): String {
+    suspend fun signUp(name: String, legalName: LegalName, email: String, password: String): String {
         val trimmedName = name.trimWhitespaces()
         if (trimmedName.isEmpty()) throw AuthError.MissingFields()
         val validEmail = validate(email, password)
         val sent = api.send<AuthAPI.VerificationSent>(
-            AuthAPI.register(email = validEmail, password = password, displayName = trimmedName)
+            AuthAPI.register(email = validEmail, password = password, displayName = trimmedName, legalName = legalName)
         )
         return sent.email
     }
