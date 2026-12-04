@@ -93,7 +93,7 @@ fun SignInView(modifier: Modifier = Modifier) {
     val focusManager = LocalFocusManager.current
 
     var mode by rememberSaveable { mutableStateOf(Mode.SignIn) }
-    var name by rememberSaveable { mutableStateOf("") }
+    var names by rememberSaveable(stateSaver = NameDraft.Saver) { mutableStateOf(NameDraft()) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var isWorking by remember { mutableStateOf(false) }
@@ -113,6 +113,8 @@ fun SignInView(modifier: Modifier = Modifier) {
     }
 
     fun switchMode(newMode: Mode) {
+        // Sign-up opens with the keyboard down, so the whole (short) form is in view.
+        if (newMode == Mode.SignUp) focusManager.clearFocus()
         mode = newMode
         errorMessage = null
         notice = null
@@ -134,7 +136,14 @@ fun SignInView(modifier: Modifier = Modifier) {
                             "It works for 30 minutes; open it on this phone."
                     }
                     Mode.SignIn -> auth.signIn(email = email, password = password)
-                    Mode.SignUp -> startVerifying(auth.signUp(name = name, email = email, password = password))
+                    Mode.SignUp -> startVerifying(
+                        auth.signUp(
+                            name = names.displayName,
+                            legalName = names.legalName,
+                            email = email,
+                            password = password,
+                        )
+                    )
                 }
             } catch (error: AuthError.EmailUnverified) {
                 // Signed up earlier but never confirmed: the server just sent a new code.
@@ -245,8 +254,8 @@ fun SignInView(modifier: Modifier = Modifier) {
         } else {
             Form(
                 mode = mode,
-                name = name,
-                onNameChange = { name = it },
+                names = names,
+                onNamesChange = { names = it },
                 email = email,
                 onEmailChange = { email = it },
                 password = password,
@@ -261,12 +270,15 @@ fun SignInView(modifier: Modifier = Modifier) {
     }
 }
 
-/** Name (when signing up), email and password, and the button that sends them. */
+/**
+ * Display and legal name (when signing up), email and password, and the button that
+ * sends them.
+ */
 @Composable
 private fun Form(
     mode: Mode,
-    name: String,
-    onNameChange: (String) -> Unit,
+    names: NameDraft,
+    onNamesChange: (NameDraft) -> Unit,
     email: String,
     onEmailChange: (String) -> Unit,
     password: String,
@@ -280,14 +292,7 @@ private fun Form(
     Column {
         // Brings the gap under it, so there's none left behind while it's hidden.
         AnimatedVisibility(visible = mode == Mode.SignUp) {
-            AppTextField(
-                text = name,
-                onTextChange = onNameChange,
-                placeholder = "Name",
-                modifier = Modifier.padding(bottom = fieldSpacing),
-                textStyle = fieldStyle,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-            )
+            NameFields(names = names, onNamesChange = onNamesChange, modifier = Modifier.padding(bottom = fieldSpacing))
         }
         AppTextField(
             text = email,

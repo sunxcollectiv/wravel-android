@@ -20,7 +20,8 @@ import java.time.Instant
  *
  *     POST /auth/login         { email, password }                    -> TokenRead
  *                                                                       (403 if the email isn't verified yet; a new code is sent)
- *     POST /auth/register      { email, password, display_name, ... } -> VerificationSent (202, a code is emailed)
+ *     POST /auth/register      { email, password, display_name,       -> VerificationSent (202, a code is emailed)
+ *                                first_name?, middle_name?, last_name?, ... }
  *     POST /auth/verify-email  { email, code, password }              -> TokenRead
  *     POST /auth/resend-code   { email }                              -> 204 (no body)
  *     POST /auth/forgot-password  { email }                           -> 204 (emails a reset link if there's an account)
@@ -39,6 +40,10 @@ object AuthAPI {
         val email: String,
         val password: String,
         val displayName: String,
+        /** The legal name, as on a passport; each part optional and left out when blank. */
+        val firstName: String? = null,
+        val middleName: String? = null,
+        val lastName: String? = null,
         val avatarUrl: String? = null,
     )
 
@@ -80,10 +85,26 @@ object AuthAPI {
         requiresAuth = false,
     )
 
-    fun register(email: String, password: String, displayName: String, avatarUrl: String? = null) = Endpoint(
+    fun register(
+        email: String,
+        password: String,
+        displayName: String,
+        legalName: LegalName = LegalName(),
+        avatarUrl: String? = null,
+    ) = Endpoint(
         path = "/auth/register",
         method = HTTPMethod.POST,
-        body = jsonBody(RegisterRequest(email = email, password = password, displayName = displayName, avatarUrl = avatarUrl)),
+        body = jsonBody(
+            RegisterRequest(
+                email = email,
+                password = password,
+                displayName = displayName,
+                firstName = legalName.first,
+                middleName = legalName.middle,
+                lastName = legalName.last,
+                avatarUrl = avatarUrl,
+            )
+        ),
         requiresAuth = false,
     )
 
