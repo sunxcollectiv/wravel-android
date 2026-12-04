@@ -5,6 +5,8 @@
 
 package app.wravel.networking
 
+import android.content.pm.PackageManager
+import android.os.Build
 import app.wravel.WravelApp
 import app.wravel.timeZone
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.security.MessageDigest
 import java.time.ZoneId
 
 sealed class GooglePlacesError(message: String) : Exception(message) {
@@ -78,6 +81,17 @@ class GooglePlacesClient(private val session: OkHttpClient = APIClient.sharedSes
      * package and the Places API in the Google Cloud console.
      */
     private val apiKey: String = loadAPIKey()
+
+    /**
+     * Google checks an Android-restricted key on REST calls against these two headers:
+     * the app's package and the SHA-1 of the certificate it's signed with. Without them
+     * the key is refused, so they go on every Places request alongside the key.
+     */
+    private val appHeaders: Map<String, String> = buildMap {
+        put("X-Android-Package", WravelApp.context.packageName)
+        signingCertSHA1()?.let { put("X-Android-Cert", it) }
+    }
+
     private val endpoint = "https://places.googleapis.com/v1/places:autocomplete"
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -154,7 +168,7 @@ class GooglePlacesClient(private val session: OkHttpClient = APIClient.sharedSes
         val request = Request.Builder()
             .url(endpoint)
             .post(json.encodeToString(AutocompleteRequest(input = trimmed)).toRequestBody(jsonMediaType))
-            .header("X-Goog-Api-Key", apiKey)
+            .placesAuth()
             .build()
 
         val response = json.decodeFromString<AutocompleteResponse>(data(request))
@@ -212,9 +226,15 @@ class GooglePlacesClient(private val session: OkHttpClient = APIClient.sharedSes
     private fun placeRequest(placeId: String, fieldMask: String): Request =
         Request.Builder()
             .url("https://places.googleapis.com/v1/places/$placeId")
-            .header("X-Goog-Api-Key", apiKey)
+            .placesAuth()
             .header("X-Goog-FieldMask", fieldMask)
             .build()
+
+    /** The key, plus the headers that let Google match it to this app's restriction. */
+    private fun Request.Builder.placesAuth(): Request.Builder = apply {
+        header("X-Goog-Api-Key", apiKey)
+        appHeaders.forEach { (name, value) -> header(name, value) }
+    }
 
     /** Sends `request` and returns the response body, whatever its status. */
     private suspend fun data(request: Request): String = withContext(Dispatchers.IO) {
@@ -225,6 +245,30 @@ class GooglePlacesClient(private val session: OkHttpClient = APIClient.sharedSes
         val shared: GooglePlacesClient by lazy { GooglePlacesClient() }
 
         private val jsonMediaType = "application/json".toMediaType()
+
+        /**
+         * The SHA-1 of the certificate this install is signed with, as uppercase hex with
+         * no colons (the form X-Android-Cert takes). It's the debug key's for a local
+         * build and Play's app-signing key's for an install from Play, so each needs its
+         * fingerprint on the key's restriction. Null if the package manager won't say.
+         */
+        private fun signingCertSHA1(): String? = try {
+            val context = WravelApp.context
+            val pm = context.packageManager
+            val cert: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                    .signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+                    .signatures?.firstOrNull()?.toByteArray()
+            }
+            cert?.let { bytes ->
+                MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02X".format(it) }
+            }
+        } catch (_: Exception) {
+            null
+        }
 
         /**
          * Reads `GooglePlacesAPIKey` from the bundled `Secrets.json`. Returns an empty

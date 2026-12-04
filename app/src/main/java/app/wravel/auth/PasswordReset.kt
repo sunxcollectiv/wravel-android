@@ -79,7 +79,8 @@ data class PasswordResetLink(val token: String) {
                 .split('&')
                 .map { it.split('=', limit = 2) }
                 .firstOrNull { it.size == 2 && it[0] == "token" }
-                ?.let { URLDecoder.decode(it[1], Charsets.UTF_8) }
+                // The overload taking a Charset is only on API 33 and up.
+                ?.let { URLDecoder.decode(it[1], "UTF-8") }
             return token?.takeIf { it.isNotEmpty() }?.let(::PasswordResetLink)
         }
     }
