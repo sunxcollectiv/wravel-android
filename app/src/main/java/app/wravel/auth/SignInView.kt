@@ -12,11 +12,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -76,7 +74,6 @@ import app.wravel.appFieldTextColor
 import app.wravel.edgesStartTyping
 import app.wravel.keepsInView
 import app.wravel.medium
-import app.wravel.semibold
 import app.wravel.networking.localizedDescription
 import app.wravel.plainClickable
 import app.wravel.tapOutsideDismissesKeyboard
@@ -96,10 +93,7 @@ fun SignInView(modifier: Modifier = Modifier) {
     val focusManager = LocalFocusManager.current
 
     var mode by rememberSaveable { mutableStateOf(Mode.SignIn) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var firstName by rememberSaveable { mutableStateOf("") }
-    var middleName by rememberSaveable { mutableStateOf("") }
-    var lastName by rememberSaveable { mutableStateOf("") }
+    var names by rememberSaveable(stateSaver = NameDraft.Saver) { mutableStateOf(NameDraft()) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var isWorking by remember { mutableStateOf(false) }
@@ -144,8 +138,8 @@ fun SignInView(modifier: Modifier = Modifier) {
                     Mode.SignIn -> auth.signIn(email = email, password = password)
                     Mode.SignUp -> startVerifying(
                         auth.signUp(
-                            name = name,
-                            legalName = LegalName(first = firstName, middle = middleName, last = lastName),
+                            name = names.displayName,
+                            legalName = names.legalName,
                             email = email,
                             password = password,
                         )
@@ -260,14 +254,8 @@ fun SignInView(modifier: Modifier = Modifier) {
         } else {
             Form(
                 mode = mode,
-                name = name,
-                onNameChange = { name = it },
-                firstName = firstName,
-                onFirstNameChange = { firstName = it },
-                middleName = middleName,
-                onMiddleNameChange = { middleName = it },
-                lastName = lastName,
-                onLastNameChange = { lastName = it },
+                names = names,
+                onNamesChange = { names = it },
                 email = email,
                 onEmailChange = { email = it },
                 password = password,
@@ -289,14 +277,8 @@ fun SignInView(modifier: Modifier = Modifier) {
 @Composable
 private fun Form(
     mode: Mode,
-    name: String,
-    onNameChange: (String) -> Unit,
-    firstName: String,
-    onFirstNameChange: (String) -> Unit,
-    middleName: String,
-    onMiddleNameChange: (String) -> Unit,
-    lastName: String,
-    onLastNameChange: (String) -> Unit,
+    names: NameDraft,
+    onNamesChange: (NameDraft) -> Unit,
     email: String,
     onEmailChange: (String) -> Unit,
     password: String,
@@ -310,24 +292,7 @@ private fun Form(
     Column {
         // Brings the gap under it, so there's none left behind while it's hidden.
         AnimatedVisibility(visible = mode == Mode.SignUp) {
-            Column(Modifier.padding(bottom = fieldSpacing), verticalArrangement = Arrangement.spacedBy(fieldSpacing)) {
-                AppTextField(
-                    text = name,
-                    onTextChange = onNameChange,
-                    placeholder = "Display name",
-                    textStyle = fieldStyle,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                )
-                LegalNameFields(
-                    firstName = firstName,
-                    onFirstNameChange = onFirstNameChange,
-                    middleName = middleName,
-                    onMiddleNameChange = onMiddleNameChange,
-                    lastName = lastName,
-                    onLastNameChange = onLastNameChange,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
-            }
+            NameFields(names = names, onNamesChange = onNamesChange, modifier = Modifier.padding(bottom = fieldSpacing))
         }
         AppTextField(
             text = email,
@@ -373,64 +338,6 @@ private fun Form(
         style = AppFont.footnote,
         color = LocalTint.current,
         modifier = Modifier.plainClickable(onClick = onSwitchMode),
-    )
-}
-
-/**
- * First, middle and last name as on a passport, which is how bookings print them.
- * Kept apart from the display name above, in a box of their own: they're only for
- * matching forwarded bookings to this account. The label takes the left 40%, the
- * fields stack on the right 60%.
- */
-@Composable
-private fun LegalNameFields(
-    firstName: String,
-    onFirstNameChange: (String) -> Unit,
-    middleName: String,
-    onMiddleNameChange: (String) -> Unit,
-    lastName: String,
-    onLastNameChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(appFieldCornerRadius)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(Color.white(0.1f), shape)
-            .border(1.dp, Color.white(0.17f), shape)
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(0.4f).padding(start = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text("Legal name (recommended)", style = AppFont.footnote.semibold)
-            Text(
-                "We use this to match forwarded bookings correctly to the right user.",
-                style = AppFont.caption,
-                color = LocalContentColor.current.copy(alpha = 0.6f),
-            )
-        }
-        Column(Modifier.weight(0.6f), verticalArrangement = Arrangement.spacedBy(fieldSpacing)) {
-            LegalNameField(firstName, onFirstNameChange, "First")
-            LegalNameField(middleName, onMiddleNameChange, "Middle")
-            LegalNameField(lastName, onLastNameChange, "Last")
-        }
-    }
-}
-
-@Composable
-private fun LegalNameField(text: String, onTextChange: (String) -> Unit, placeholder: String) {
-    AppTextField(
-        text = text,
-        onTextChange = onTextChange,
-        placeholder = placeholder,
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Words,
-            autoCorrectEnabled = false,
-            imeAction = ImeAction.Next,
-        ),
     )
 }
 

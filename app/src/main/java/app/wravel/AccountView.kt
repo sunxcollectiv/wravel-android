@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,8 +27,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.NoAccounts
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
@@ -42,11 +46,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,7 +66,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.wravel.auth.ErrorBanner
 import app.wravel.auth.LocalAuthStore
+import app.wravel.auth.NameDraft
+import app.wravel.auth.NameFields
 import app.wravel.auth.User
 import app.wravel.networking.APIClient
 import app.wravel.networking.APIError
@@ -70,8 +79,8 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 
 /**
- * The account page, pushed from the drawer. For now it only leads to deleting the
- * account.
+ * The account page, pushed from the drawer: leads to the profile (display name and
+ * legal name) and to deleting the account.
  */
 @Composable
 fun AccountView(
@@ -79,6 +88,7 @@ fun AccountView(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showingProfile by remember { mutableStateOf(false) }
     var showingDelete by remember { mutableStateOf(false) }
 
     Box(modifier.fillMaxSize()) {
@@ -87,38 +97,156 @@ fun AccountView(
                 Modifier
                     .fillMaxSize()
                     .offlinePillAtBottom()
-                    .coveredByPushedScreen(showingDelete)
+                    .coveredByPushedScreen(showingProfile || showingDelete)
             ) {
                 PushedScreenBar(title = "Account", onBack = onBack)
                 AccountSection(modifier = Modifier.padding(top = 16.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .plainClickable { showingDelete = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SymbolLabel(
-                            "Delete Account",
-                            icon = Icons.Outlined.Delete,
-                            style = AppFont.body.semibold,
-                            color = Color.appError,
-                            spacing = 8.dp,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = Color.appForeground.copy(alpha = 0.5f),
-                            modifier = Modifier.size(scaledSymbolSize(AppFont.footnote, scale = 1.4f)),
-                        )
+                    AccountPageRow("Profile", icon = Icons.Outlined.AccountCircle, color = Color.appForeground) {
+                        showingProfile = true
+                    }
+                }
+                AccountSection {
+                    AccountPageRow("Delete Account", icon = Icons.Outlined.Delete, color = Color.appError) {
+                        showingDelete = true
                     }
                 }
             }
         }
 
+        PushedScreen(isPresented = showingProfile, onBack = { showingProfile = false }) {
+            ProfileView(onBack = { showingProfile = false })
+        }
         PushedScreen(isPresented = showingDelete, onBack = { showingDelete = false }) {
             DeleteAccountView(onBack = { showingDelete = false })
+        }
+    }
+}
+
+/** A row on the Account page that opens another page. */
+@Composable
+private fun AccountPageRow(title: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .plainClickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SymbolLabel(title, icon = icon, style = AppFont.body.semibold, color = color, spacing = 8.dp)
+        Spacer(Modifier.weight(1f))
+        Icon(
+            Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = Color.appForeground.copy(alpha = 0.5f),
+            modifier = Modifier.size(scaledSymbolSize(AppFont.footnote, scale = 1.4f)),
+        )
+    }
+}
+
+/**
+ * The profile page, pushed from Account: the display name and legal name, the same
+ * fields as sign-up, with a button that saves them. It starts from the signed-in user
+ * and follows it while nothing has been edited, so a refresh from the server shows up.
+ */
+@Composable
+fun ProfileView(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val auth = LocalAuthStore.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+
+    // What the account has, as last loaded or saved: the fields differ from it once edited.
+    var saved by rememberSaveable(stateSaver = NameDraft.Saver) {
+        mutableStateOf(auth.currentUser?.let { NameDraft.of(it) } ?: NameDraft())
+    }
+    // What's in the fields.
+    var names by rememberSaveable(stateSaver = NameDraft.Saver) { mutableStateOf(saved) }
+    var isSaving by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var justSaved by remember { mutableStateOf(false) }
+    val isEdited = names != saved
+
+    fun load(user: User?) {
+        user ?: return
+        saved = NameDraft.of(user)
+        names = saved
+    }
+
+    // A refresh from the server shows up, unless it would overwrite edits.
+    val currentUser = auth.currentUser
+    LaunchedEffect(currentUser) {
+        if (!isEdited) load(currentUser)
+    }
+
+    fun save() {
+        if (!isEdited || isSaving) return
+        focusManager.clearFocus()
+        errorMessage = null
+        isSaving = true
+        scope.launch {
+            try {
+                auth.updateProfile(names)
+                // Show it as the server has it now (trimmed, blanks cleared).
+                load(auth.currentUser)
+                justSaved = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                errorMessage = error.localizedDescription
+            } finally {
+                isSaving = false
+            }
+        }
+    }
+
+    ForegroundStyle(Color.appForeground) {
+        Column(
+            modifier
+                .fillMaxSize()
+                .offlinePillAtBottom()
+        ) {
+            PushedScreenBar(title = "Profile", onBack = onBack)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .tapOutsideDismissesKeyboard()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                NameFields(
+                    names = names,
+                    onNamesChange = {
+                        names = it
+                        // Typing, not the reload after a save, clears the last result.
+                        justSaved = false
+                        errorMessage = null
+                    },
+                    lastImeAction = ImeAction.Done,
+                    onLastAction = { focusManager.clearFocus() },
+                )
+
+                ErrorBanner(errorMessage)
+
+                ProminentButton(
+                    onClick = ::save,
+                    enabled = isEdited && !isSaving,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                ) {
+                    Box(Modifier.defaultMinSize(minHeight = 32.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            isSaving -> ProgressView()
+                            justSaved && !isEdited -> SymbolLabel(
+                                "Saved",
+                                icon = Icons.Rounded.Check,
+                                style = AppFont.body.bold,
+                            )
+                            else -> Text("Save", style = AppFont.body.bold)
+                        }
+                    }
+                }
+            }
         }
     }
 }

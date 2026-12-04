@@ -5,13 +5,43 @@
 
 package app.wravel
 
+import app.wravel.auth.LegalName
 import app.wravel.networking.Endpoint
 import app.wravel.networking.HTTPMethod
 import app.wravel.networking.jsonBody
 import kotlinx.serialization.Serializable
 
-/** The signed-in user's account: whether it can be deleted, and what deleting it does. */
+/**
+ * The signed-in user's account: its profile, whether it can be deleted, and what
+ * deleting it does.
+ */
 object AccountAPI {
+    /**
+     * `UserUpdate`: body for `PATCH /users/me`. Every field is sent, so the account ends
+     * up exactly as edited; "" clears a part of the legal name.
+     */
+    @Serializable
+    data class ProfileUpdate(
+        val displayName: String,
+        val firstName: String,
+        val middleName: String,
+        val lastName: String,
+    )
+
+    /** Saves the display name and legal name; returns the account as it is now. */
+    fun updateProfile(displayName: String, legalName: LegalName) = Endpoint(
+        path = "/users/me",
+        method = HTTPMethod.PATCH,
+        body = jsonBody(
+            ProfileUpdate(
+                displayName = displayName,
+                firstName = legalName.first.orEmpty(),
+                middleName = legalName.middle.orEmpty(),
+                lastName = legalName.last.orEmpty(),
+            )
+        ),
+    )
+
     /**
      * `AccountDeletionEligibility`: what deleting the account would do, for the delete
      * account page.

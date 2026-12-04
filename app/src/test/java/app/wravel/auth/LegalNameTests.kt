@@ -5,6 +5,7 @@
 
 package app.wravel.auth
 
+import app.wravel.AccountAPI
 import app.wravel.networking.APIClient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -68,5 +69,39 @@ class LegalNameTests {
         assertEquals("Ana", user.firstName)
         assertNull(user.middleName)
         assertEquals("López", user.lastName)
+    }
+
+    @Test
+    fun profileUpdateSendsBlankPartsAsEmptyToClearThem() {
+        val draft = NameDraft(displayName = "Ana", firstName = " Ana ", middleName = "  ", lastName = "")
+        val body = APIClient.json.encodeToJsonElement(
+            AccountAPI.ProfileUpdate(
+                displayName = "Ana",
+                firstName = draft.legalName.first.orEmpty(),
+                middleName = draft.legalName.middle.orEmpty(),
+                lastName = draft.legalName.last.orEmpty(),
+            )
+        ).jsonObject
+        assertEquals(
+            mapOf(
+                "display_name" to JsonPrimitive("Ana"),
+                "first_name" to JsonPrimitive("Ana"),
+                "middle_name" to JsonPrimitive(""),
+                "last_name" to JsonPrimitive(""),
+            ),
+            body.toMap(),
+        )
+    }
+
+    @Test
+    fun draftStartsFromTheAccountWithMissingPartsBlank() {
+        val user = User(
+            id = "u1",
+            email = "a@example.com",
+            displayName = "Ana",
+            createdAt = java.time.Instant.EPOCH,
+            lastName = "López",
+        )
+        assertEquals(NameDraft(displayName = "Ana", lastName = "López"), NameDraft.of(user))
     }
 }

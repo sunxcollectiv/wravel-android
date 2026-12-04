@@ -72,6 +72,7 @@ sealed class AuthError(message: String) : Exception(message) {
     class InvalidEmail : AuthError("Please enter a valid email address.")
     class PasswordTooShort : AuthError("Password must be at least 8 characters.")
     class MissingCode : AuthError("Enter the 6-digit code from the email.")
+    class MissingDisplayName : AuthError("Enter a display name.")
 
     /**
      * The password was right but the email isn't confirmed yet. The server has emailed
@@ -224,6 +225,16 @@ class AuthStore(private val api: APIClient = APIClient.shared) {
     suspend fun deleteAccount(password: String) {
         api.sendIgnoringResponse(AccountAPI.delete(password = password))
         clear()
+    }
+
+    /**
+     * Saves the display name and legal name from the Profile page. The display name
+     * can't be blank; blank parts of the legal name are cleared.
+     */
+    suspend fun updateProfile(names: NameDraft) {
+        val displayName = names.displayName.trimWhitespaces()
+        if (displayName.isEmpty()) throw AuthError.MissingDisplayName()
+        setUser(api.send<User>(AccountAPI.updateProfile(displayName = displayName, legalName = names.legalName)))
     }
 
     /** Re-fetches the user so profile changes show up, and signs out if the token is no longer valid. */
